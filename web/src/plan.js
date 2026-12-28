@@ -7,6 +7,7 @@ import { CONTRACT as contract, EURO as token } from './config.js';
 import { findGroup } from './group.js';
 import * as onlyif from './onlyif.js';
 import { h, money, parseMoney, terms, txLink, whyOut } from './ui.js';
+import { connectWallet } from './wallet.js';
 
 const POLL_MS = 6000;
 /** Enough XLM to exist on Stellar and pay fees for a while. */
@@ -23,12 +24,12 @@ function myKey() {
 /** Euros an account has. One that never held any counts as empty. */
 const eurosOf = (who) => onlyif.getMoney(token, who).catch(() => 0n);
 
-/** Makes sure this account can pay fees and has at least `euros`. */
-async function ready(key, euros = 0n) {
+/** Makes sure this account exists and has at least `euros`. */
+async function ready(key, euros = 0n, payer = key) {
   const who = key.publicKey();
   const [xlm, has] = await Promise.all([onlyif.getMoney(onlyif.XLM, who).catch(() => 0n), eurosOf(who)]);
   if (xlm < FEES) await fund(key);
-  if (has < euros) await giveEuros([key]);
+  if (has < euros) await giveEuros([key], payer);
 }
 
 const submitForm = (form, busy, run) => {
@@ -122,8 +123,10 @@ export function planPage(id) {
 async function run(el, id, isGone, setTimer) {
   const plan = await onlyif.getPlan(contract, id);
   if (plan.token !== token) throw new Error('This plan uses a currency this site doesn’t know.');
+  // This browser's own account pays the fees. It also signs, unless a wallet does.
   const key = myKey();
-  const me = key.publicKey();
+  let signer = key;
+  let me = key.publicKey();
   const deadline = Number(plan.deadline);
   const settleFrom = Number(plan.settle_from);
   const clock = () => Date.now() / 1000;
@@ -215,7 +218,7 @@ async function run(el, id, isGone, setTimer) {
 
   /** The organiser's way to clear entries off the board. */
   function removeButton(who, label) {
-    if (plan.organiser !== me) return null;
+    if (plan.organiser !== key.publicKey()) return null;
     const button = h('button', { class: 'plain', onclick: async () => {
       button.disabled = true;
       button.textContent = 'Removing…';
@@ -281,17 +284,20 @@ async function run(el, id, isGone, setTimer) {
       need(name.value.trim(), 'Add your name so the others know who you are.');
       need(amount > 0n, 'Write the amount as a number, like 150 or 12.50.');
       need(needs.length <= 5, 'You can name up to five people.');
-      say('Getting your test account ready…');
-      await ready(key, amount);
+      const inWallet = signer === key ? '' : ' Approve it in your wallet.';
+      say(`Getting your test account ready…${inWallet}`);
+      if (signer !== key) await ready(key);
+      await ready(signer, amount, key);
       need(await eurosOf(me) >= amount, 'Test accounts get up to €1,000, so sign for less than that.');
       // An older signature would still work next to a new one, so cancel it first.
-      if (old) { say('Cancelling your old pledge…'); await onlyif.withdraw({ contract, id, signer: key }); }
+      if (old) { say(`Cancelling your old pledge…${inWallet}`); await onlyif.withdraw({ contract, id, signer, payer: key }); }
+      say(`Signing your pledge…${inWallet}`);
       const pledge = await onlyif.signPledge({
-        contract, token: plan.token, id, signer: key, cap: amount, minPeople: Number(min.value) || 1, needs,
+        contract, token: plan.token, id, signer, cap: amount, minPeople: Number(min.value) || 1, needs,
         round: await onlyif.getRound(contract, id, me), until: await onlyif.ledgerAt(deadline),
       });
-      say('Putting it on the board…');
-      await onlyif.post({ contract, id, signer: key, text: JSON.stringify({ name: name.value.trim(), pledge }) });
+      say(`Putting it on the board…${inWallet}`);
+      await onlyif.post({ contract, id, signer, payer: key, text: JSON.stringify({ name: name.value.trim(), pledge }) });
       localStorage.setItem('onlyif-name', name.value.trim());
       editing = false;
       shown = '';
@@ -300,7 +306,7 @@ async function run(el, id, isGone, setTimer) {
     const leave = old && h('button', { onclick: async () => {
       leave.disabled = true;
       leave.textContent = 'Withdrawing…';
-      await onlyif.withdraw({ contract, id, signer: key }).catch(console.error);
+      await onlyif.withdraw({ contract, id, signer, payer: key }).catch(console.error);
       editing = false;
       shown = '';
       await refresh().catch(console.error);
@@ -308,7 +314,34 @@ async function run(el, id, isGone, setTimer) {
     mineBox.replaceChildren(...[
       h('h2', {}, old ? 'You’re in' : 'Add your pledge'),
       h('p', {}, old ? 'Your money is still in your account. You can change your mind until it’s settled.' : 'You sign what you’d agree to. Your money stays in your account until everything fits.'),
-      form, leave && h('p', { class: 'after' }, leave)].filter(Boolean));
+      form, leave && h('p', { class: 'after' }, leave), walletChoice()].filter(Boolean));
+  }
+
+  /** Lets people sign with their own wallet. Without one, everything still works. */
+  function walletChoice() {
+    const status = h('span', { role: 'status' });
+    const use = (next) => {
+      signer = next;
+      me = next.publicKey();
+      editing = false;
+      shown = '';
+      return refresh();
+    };
+    if (signer !== key) {
+      return h('p', { class: 'small' }, `Signing with your wallet, ${me.slice(0, 4)}…${me.slice(-4)}. This browser’s test account pays the fees. `,
+        h('button', { type: 'button', class: 'plain', onclick: () => use(key).catch(console.error) }, 'Stop using the wallet'));
+    }
+    const button = h('button', { type: 'button', class: 'plain', onclick: async () => {
+      button.disabled = true;
+      status.textContent = ' Asking your wallet…';
+      try {
+        await use(await connectWallet());
+      } catch (e) {
+        status.textContent = ` ${e.message}`;
+        button.disabled = false;
+      }
+    } }, 'Sign with Freighter instead');
+    return h('p', { class: 'small' }, 'You’re signing with a test account that this browser keeps. ', button, status);
   }
 
   const tick = async () => {

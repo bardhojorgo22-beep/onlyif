@@ -24,8 +24,8 @@ export async function crowd(from, n, amount) {
   return keys;
 }
 
-/** Tops accounts up to 1,000 test euros. The first one pays the fee. */
-export const giveEuros = (keys) => send({
-  contract: EURO_TAP, name: 'fill', payer: keys[0], signers: keys,
+/** Tops accounts up to 1,000 test euros. */
+export const giveEuros = (keys, payer = keys[0]) => send({
+  contract: EURO_TAP, name: 'fill', payer, signers: keys,
   args: [xdr.ScVal.scvVec(keys.map((k) => new Address(k.publicKey()).toScVal()))],
 });

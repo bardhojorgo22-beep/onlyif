@@ -71,12 +71,12 @@ const call = (contract, name, args, inner = []) => new xdr.SorobanAuthorizedInvo
  * the plan's board. It allows exactly one thing: `settle` on this plan, under
  * these terms, pulling at most `cap`. Signing sends nothing and costs nothing.
  *
- * `signer` is a Keypair or the SDK's signing callback (then give `who`).
+ * `signer` is a Keypair, or a wallet from wallet.js.
  */
-export async function signPledge({ contract, token, id, who, cap, minPeople = 1, needs = [], round = 0, signer, until }) {
-  who ??= signer.publicKey();
+export async function signPledge({ contract, token, id, cap, minPeople = 1, needs = [], round = 0, signer, until }) {
+  const who = signer.publicKey();
   const entry = await authorizeInvocation({
-    signer,
+    signer: signer.approve ?? signer,
     publicKey: who,
     networkPassphrase: NETWORK,
     validUntilLedgerSeq: until,
@@ -179,7 +179,7 @@ export async function prepare({ contract, name, args, payer, signers = [], auth,
       const who = Address.fromScAddress(entry.credentials.value.address).toString();
       const key = signers.find((s) => s.publicKey() === who);
       if (!key) throw new Error(`${who} has to approve this too.`);
-      return authorizeEntry(entry, key, until, NETWORK);
+      return authorizeEntry(entry, key.approve ?? key, until, NETWORK);
     });
     ({ tx, sim } = await attempt(await Promise.all(signed)));
   }

@@ -18,12 +18,14 @@
   },
   "dependencies": {
     "@fontsource-variable/familjen-grotesk": "^6.0.1",
+    "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {
     "vite": "^8.4.6"
   },
   "overrides": {
-    "axios": "1.23.0"
+    "axios": "1.23.0",
+    "semver": "7.8.6"
   }
 }
