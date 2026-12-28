@@ -8,7 +8,7 @@ export const NETWORK = Networks.TESTNET;
 export const RPC_URL = 'https://soroban-testnet.stellar.org';
 export const XLM = Asset.native().contractId(NETWORK);
 /** Ledgers close about every 5 seconds. Counting on 4 keeps pledges valid until the deadline. */
-const LEDGER_MS = 4000;
+const LEDGER_SECONDS = 4;
 /** A transaction that isn't in a ledger after this long never will be. */
 const TX_SECONDS = 60;
 const POLL_SECONDS = 0.75;
@@ -51,6 +51,8 @@ export class Refused extends Error {
     const code = Number(/Error\(Contract, #(\d+)\)/.exec(detail)?.[1]) || null;
     super(REASONS[code] ?? (detail === 'NOT_FOUND' ? 'The network didn’t take it in time.' : 'The network refused this.'));
     this.code = code;
+    /** Whether the contract itself looked at the call and said no. */
+    this.byContract = /Error\(\w+, /.test(detail);
     this.detail = detail;
   }
 }
@@ -331,10 +333,20 @@ export function sortBoard(entries, { contract, token, id, ledger }) {
 }
 export const getMoney = (token, who) => read(token, 'balance', [addr(who)]);
 
+let ahead = 0;
+/** Unix seconds by the ledger's clock, which is the one that counts. A phone's can be wrong. */
+export const now = () => Date.now() / 1000 + ahead;
+
+export async function latestLedger() {
+  const ledger = await server.getLatestLedger();
+  ahead = Number(ledger.closeTime) - Date.now() / 1000;
+  return ledger;
+}
+
 /** The ledger a pledge should expire at so that it lasts until `deadline`. */
 export async function ledgerAt(deadline) {
-  const { sequence } = await server.getLatestLedger();
-  return sequence + Math.ceil((deadline * 1000 - Date.now()) / LEDGER_MS) + 12;
+  const { sequence } = await latestLedger();
+  return sequence + Math.ceil((deadline - now()) / LEDGER_SECONDS) + 12;
 }
 
 /**

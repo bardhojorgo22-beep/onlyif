@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findGroup, split } from '../src/group.js';
+import { findGroup, split, unlock } from '../src/group.js';
 
 const p = (who, cap, minPeople = 1, needs = []) => ({ who, cap: BigInt(cap), minPeople, needs });
 const names = (r) => r.group.map((x) => x.who).sort().join('');
@@ -75,4 +75,35 @@ test('a group too large for one transaction is cut down to one that works', () =
   const all = findGroup(BigInt(crowd.reduce((s, x) => s + Number(x.cap), 0)), crowd, 30);
   assert.deepEqual([all.group.length, all.tooMany], [31, true]);
   assert.equal(findGroup(900n, crowd.slice(1), 30).extra, 0);
+});
+
+test('says what would make it work, and the answer is always right', () => {
+  const E = 10_000_000n; // one euro
+  const e = (who, cap, min, needs) => p(who, BigInt(cap) * E, min, needs);
+  const five = [e('Ana', 250, 5), e('Ben', 200, 1, ['Ana']), e('Cleo', 150, 6), e('Dan', 100), e('Eva', 200, 1, ['Cleo'])];
+  const demo = unlock(1000n * E, five, 30);
+  assert.deepEqual(demo.join, { people: 1, each: 100n * E });
+  assert.deepEqual(unlock(900n * E, five, 30).relax.map((x) => x.who), ['Cleo']);
+  assert.equal(unlock(900n * E, [e('Ana', 900, 1, ['Zoe'])], 30).relax[0].who, 'Ana');
+
+  let seed = 11;
+  const rand = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  let checked = 0;
+  for (let round = 0; round < 1500; round++) {
+    const who = [...'ABCDE'].slice(0, 1 + rand(5));
+    const all = who.map((w) => e(w, 1 + rand(30), 1 + rand(8), who.filter((x) => x !== w && rand(6) === 0)));
+    const goal = BigInt(5 + rand(90)) * E;
+    if (findGroup(goal, all, 30).ready) continue;
+    const { join, relax } = unlock(goal, all, 30);
+    const withNew = (people, each) => findGroup(goal, [...all, ...Array.from({ length: people }, (_, i) => p(`n${i}`, each))], 30).ready;
+    assert.ok(withNew(join.people, join.each), 'the suggestion works');
+    if (join.each > 100_000n) assert.ok(!withNew(join.people, join.each - 100_000n), 'a cent less doesn’t');
+    if (join.people > 1) assert.ok(!withNew(join.people - 1, goal), 'nor does one person fewer');
+    for (const x of all) {
+      const without = findGroup(goal, all.map((y) => (y === x ? { ...x, minPeople: 1, needs: [] } : y)), 30).ready;
+      assert.equal(relax.includes(x), without);
+    }
+    checked++;
+  }
+  assert.ok(checked > 500, `only ${checked} cases`);
 });

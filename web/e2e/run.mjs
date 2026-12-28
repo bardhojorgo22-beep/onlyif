@@ -20,6 +20,7 @@ async function visit(browser, size, path = '/') {
   const context = await browser.newContext({ viewport: SIZES[size] });
   const page = await context.newPage();
   page.errors = [];
+  browser.pages.push(page);
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(base + path);
   return page;
@@ -71,8 +72,22 @@ async function sign(page, name, cap, min) {
 
 async function planWithTwoPeople(browser) {
   const [ana, ben] = await startPlan(browser, '90');
+  // Ben is already typing when Ana joins. He keeps his text and can still name her.
+  await ben.fill('#name', 'Benny');
   await sign(ana, 'Ana', '60', '2');
   await sees(ben, 'Ana wants 2 people');
+  await sees(ben, 'One more person, for €30 or more.');
+  await ben.getByLabel('Ana', { exact: true }).check(SLOW);
+  assert.equal(await ben.inputValue('#name'), 'Benny');
+
+  // Replacing takes a while. The page must not offer a fresh form halfway.
+  const button = ana.locator('button[type=submit]');
+  await button.click();
+  while (await button.isDisabled()) {
+    assert.doesNotMatch(await button.innerText(), /^Sign my pledge$/);
+    await ana.waitForTimeout(200);
+  }
+  assert.equal(await button.innerText(), 'Replace my pledge');
   await sign(ben, 'Ben', '50', '1');
   await press(ben, 'Charge everyone now');
   await sees(ben, 'Paid, all at once');
@@ -101,7 +116,7 @@ async function removedPledge(browser) {
 }
 
 let failed = 0;
-async function check(name, run) {
+async function check(pages, name, run) {
   const start = Date.now();
   try {
     await run();
@@ -109,16 +124,21 @@ async function check(name, run) {
   } catch (e) {
     failed++;
     console.log(`FAIL ${name}: ${e.message}`);
+    for (const page of pages) {
+      const seen = await page.locator('.status:visible, .bad:visible, button.busy').allInnerTexts().catch(() => []);
+      if (seen.length) console.log(`     on screen: ${seen.join(' | ')}`);
+    }
   }
 }
 // One browser at a time: the public test network limits how fast we may ask.
 for (const engine of engines) {
   const browser = await playwright[engine].launch();
+  browser.pages = [];
   await Promise.all([
-    check(`${engine}: guided demo and three cheats, 320 px wide`, () => guidedDemo(browser, 'phone')),
-    check(`${engine}: guided demo and three cheats, 1440 px wide`, () => guidedDemo(browser, 'computer')),
-    check(`${engine}: two people share a plan`, () => planWithTwoPeople(browser)),
-    check(`${engine}: a removed pledge can't be used after signing again`, () => removedPledge(browser)),
+    check(browser.pages, `${engine}: guided demo and three cheats, 320 px wide`, () => guidedDemo(browser, 'phone')),
+    check(browser.pages, `${engine}: guided demo and three cheats, 1440 px wide`, () => guidedDemo(browser, 'computer')),
+    check(browser.pages, `${engine}: two people share a plan`, () => planWithTwoPeople(browser)),
+    check(browser.pages, `${engine}: a removed pledge can't be used after signing again`, () => removedPledge(browser)),
   ]);
   await browser.close();
 }

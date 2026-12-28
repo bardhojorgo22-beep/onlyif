@@ -75,13 +75,13 @@ a { color: inherit; text-underline-offset: 0.18em; }
 .steps { display: grid; gap: 3.2rem; align-content: start; }
 .step { scroll-margin: 1.5rem; }
 button, .button { font: inherit; font-weight: 600; color: var(--ink); background: var(--plaster); border: 2px solid var(--ink); border-radius: 0.25rem; padding: 0.6rem 1.15rem; min-height: 2.9rem; cursor: pointer; text-decoration: none; display: inline-block; }
-button:hover:not(:disabled), .button:hover { background: #fff; box-shadow: 0 3px 0 var(--ink); transform: translateY(-2px); }
-button:active:not(:disabled) { transform: none; box-shadow: none; }
+button:hover:not(:disabled), .button:hover { background: #fff; box-shadow: 0 3px 0 var(--ink); }
+button:active:not(:disabled) { box-shadow: none; }
 button.main { background: var(--ink); color: var(--plaster); }
 button.main:hover:not(:disabled) { background: #16294a; box-shadow: 0 3px 0 var(--brick); }
 button:disabled { opacity: 0.55; cursor: default; }
 button.plain { background: none; border: 0; padding: 0 0.3rem; min-height: 1.6rem; text-decoration: underline; text-underline-offset: 0.18em; }
-button.plain:hover:not(:disabled) { background: none; box-shadow: none; transform: none; text-decoration-thickness: 2px; }
+button.plain:hover:not(:disabled) { background: none; box-shadow: none; text-decoration-thickness: 2px; }
 .status { margin-top: 0.9rem; }
 .row { display: flex; flex-wrap: wrap; gap: 0.8rem; }
 .after, .small { margin-top: 1rem; }
@@ -100,6 +100,15 @@ button.busy:disabled { opacity: 1; }
 .chain { counter-reset: fall; }
 .chain li { counter-increment: fall; padding-left: 2rem; position: relative; margin-bottom: 0.5rem; }
 .chain li::before { content: counter(fall); position: absolute; left: 0; font-weight: 700; color: #a32a12; }
+details { margin: 0 0 1.2rem; }
+summary { cursor: pointer; font-weight: 600; }
+details[open] { background: var(--plaster); padding: 0.8rem 1rem; }
+details[open] summary { margin-bottom: 0.8rem; }
+dl { margin: 0 0 1rem; }
+dt { font-weight: 600; }
+dd { margin: 0 0 0.6rem; overflow-wrap: anywhere; }
+.raw { display: block; max-height: 7rem; overflow-y: auto; font-size: 0.8125rem; line-height: 1.4; overflow-wrap: anywhere; }
+.ways ul { padding-left: 1.2rem; margin: 0 0 1.2rem; }
 .trials li { margin-bottom: 1rem; }
 .form { display: grid; gap: 0.4rem; justify-items: start; }
 .form label, .form legend { font-weight: 600; margin-top: 0.6rem; padding: 0; }

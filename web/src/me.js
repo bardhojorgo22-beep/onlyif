@@ -2,7 +2,7 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { fund, giveEuros } from './accounts.js';
 import { EURO as token } from './config.js';
-import { balanceOf } from './crew.js';
+import { balanceOf } from './check.js';
 import * as onlyif from './onlyif.js';
 
 /** Enough XLM to exist on Stellar and pay fees for a while. */

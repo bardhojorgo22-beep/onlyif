@@ -18,7 +18,7 @@ const attempt = async (n) => {
   try {
     const tx = await onlyif.prepare(onlyif.settlement({ contract, id, slips: slips.slice(0, n), payer: organiser }));
     const data = tx.toEnvelope().value.tx.ext.value.resources;
-    return { n, tx, note: `${data.instructions} instructions, ${data.footprint.readWrite.length} entries written, ${tx.toXdr().length * 3 / 4 | 0} bytes, fee ${Number(tx.fee) / 1e7} XLM` };
+    return { n, tx, note: `${data.instructions} instructions, ${data.footprint.readWrite.length} entries written, ${tx.toXdr().length * 3 / 4 | 0} bytes, fee at most ${Number(tx.fee) / 1e7} XLM` };
   } catch (e) { return { n, note: (e.detail ?? e.message).split('\n')[0].slice(0, 160) }; }
 };
 for (const n of [10, 20, 30, 40, 50]) {
