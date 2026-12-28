@@ -62,7 +62,7 @@ Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`
 This works on testnet today, but a real building couldn't use it yet.
 
 - **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset, so that part is a setting. I haven't tried it with EURC. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
-- **Their own wallet: missing.** The site makes a test key in the browser. Real people need a wallet that shows a pledge in plain words before they sign it.
+- **Their own wallet: started.** By default the site makes a test key in the browser. On a plan's page you can sign with [Freighter](https://www.freighter.app) instead: it approves the pledge, and the browser's test account pays the fees. I built this from Freighter's source and tested it against a stand-in, **not yet with the real extension**. A wallet also shows a pledge as contract data, and real people would need it in plain words.
 - **Getting euros in and out: missing.** Neighbours have bank accounts, and so does the lift company. They'd need a service that changes bank euros to EURC and back.
 - **An audit** of the contract, before any real money.
 
@@ -83,7 +83,7 @@ Open the address it prints. The site uses the contract above.
 
 | In `web/` | |
 | --- | --- |
-| `npm test` | Tests for the group finder, the split and the junk filter |
+| `npm test` | Tests for the group finder, the split, the junk filter and wallet signing |
 | `npm run prove` | The whole thing on testnet with new accounts, including everything that must be refused. About 40 seconds. |
 | `npm run board` | Floods a plan's noticeboard with junk and clears it. About a minute. |
 | `npm run capacity` | Measures the largest group that fits in one transaction |
@@ -106,7 +106,7 @@ stellar contract build --out-dir ../web/wasm   # needs the Stellar CLI 30+
 - **Whoever settles picks the group.** From the plan's start time on, the first group that fits can settle, even if it leaves out someone who joined. The others then pay more, but never beyond what they signed. The start time gives people a chance to join; it doesn't guarantee a place.
 - **The noticeboard can be spammed.** It has 100 places and anyone can post for a small network fee. The site ignores anything that isn't a valid pledge, and the organiser can clear entries, but a stubborn spammer can fill it again. The organiser can also take a real pledge off. Neither can move money, and a pledge still works if it's sent to the group another way, though the site has no button for that.
 - **"At least 5 people" counts accounts, not humans.** One person could sign with several. Naming a neighbour, or setting a low limit, is a stronger condition.
-- **Names on a plan are whatever people typed.** Someone could call themselves Ana. The site keeps a test key in your browser. It doesn't connect to wallets yet.
+- **Names on a plan are whatever people typed.** Someone could call themselves Ana. Unless you use a wallet, the site keeps a test key in your browser.
 - The RPC server keeps transactions for a limited time, so old plans show that they were paid but not by whom.
 
 ## Also out there
@@ -115,4 +115,4 @@ Escrow and pot projects for groups exist on Stellar, such as [Headcount](https:/
 
 Built during Stellar Hacks: Full Orbit with AI coding tools (Claude Code); Joani directs the project. [DEVLOG.md](DEVLOG.md) has the real commands and output, dead ends included.
 
-[MIT license](LICENSE). Uses [soroban-sdk](https://github.com/stellar/rs-soroban-sdk) and [js-stellar-sdk](https://github.com/stellar/js-stellar-sdk) (Apache 2.0), [Vite](https://vite.dev) (MIT) and the [Familjen Grotesk](https://github.com/Familjen/Familjen-Grotesk) font (OFL).
+[MIT license](LICENSE). Uses [soroban-sdk](https://github.com/stellar/rs-soroban-sdk) and [js-stellar-sdk](https://github.com/stellar/js-stellar-sdk) and [freighter-api](https://github.com/stellar/freighter) (Apache 2.0), [Vite](https://vite.dev) (MIT) and the [Familjen Grotesk](https://fonts.google.com/specimen/Familjen+Grotesk) font (OFL).

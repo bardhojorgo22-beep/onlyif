@@ -126,3 +126,18 @@ all checks passed
 ```
 
 The group limit is the same on the new contract: 31 settled, 32 failed.
+
+## 28 Dec, night: signing with a wallet
+
+A pledge is an authorization entry, and Freighter can sign those on their own. So
+the wallet only approves; this browser's test account sends everything and pays.
+Freighter's source (5.55) shows that it accepts the address-bound form that the
+SDK now makes, checks the network and the account, and signs the SHA-256 of it.
+
+I have no real wallet on this machine, so `test/wallet.test.js` uses a stand-in
+that follows those rules. In a browser with the same stand-in, a pledge was
+refused, then approved, replaced, and settled on testnet. The real extension
+still has to be tried.
+
+`@stellar/freighter-api` pins a `semver` with a known problem
+(GHSA-rfgr-cjwv-66j6), so `package.json` overrides it with the fixed 7.8.6.
