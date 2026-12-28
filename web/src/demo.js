@@ -59,15 +59,27 @@ export function demo() {
   const preview = TERMS.map((t, i) => ({ who: NAMES[i], ...t }));
   look(preview);
 
-  const start = action('Bring in the neighbours', 'Setting up, about 15 seconds…', async (say) => {
-    world.bank = await fund(Keypair.random());
-    const keys = await crowd(world.bank, 7, '20');
-    world.people = keys;
-    world.firm = keys[6].publicKey();
-    world.names = new Map(names.map((n, i) => [keys[i].publicKey(), n]));
-    say('Saving the plan on Stellar…');
+  /** Makes the accounts, hands out test euros and opens the plan. */
+  async function setUp() {
+    const bank = await fund(Keypair.random());
+    const keys = await crowd(bank, 7, '20');
+    Object.assign(world, {
+      bank, people: keys, firm: keys[6].publicKey(), names: new Map(names.map((n, i) => [keys[i].publicKey(), n])),
+    });
     const [plan] = await Promise.all([makePlan('New lift'), giveEuros(keys)]);
     Object.assign(world, plan);
+    return plan;
+  }
+
+  // This takes about 15 seconds on the test network, so it starts while people are
+  // still reading. If it fails, or the plan has nearly run out, the button starts over.
+  let ready = null;
+  const early = setTimeout(() => { ready = setUp().catch(() => null); }, 800);
+
+  const start = action('Bring in the neighbours', 'Setting up, up to 15 seconds…', async () => {
+    clearTimeout(early);
+    const plan = await ready;
+    if (!plan || plan.deadline - onlyif.now() < 1200) await setUp();
     start.button.remove();
     meet();
     return h('p', {}, 'The plan is on Stellar’s test network. ', txLink(world.planHash));
@@ -88,7 +100,7 @@ export function demo() {
     const until = await onlyif.ledgerAt(deadline);
     const { id } = opened;
     const slips = await Promise.all(TERMS.map((t, i) => sign(id, until, i, t)));
-    return { id, until, planHash: opened.hash, slips };
+    return { id, until, deadline, planHash: opened.hash, slips };
   }
 
   const keyOf = (name) => world.people[names.indexOf(name)].publicKey();
@@ -301,5 +313,5 @@ export function demo() {
     throw new Error('That should not have worked.');
   }
 
-  return { el };
+  return { el, leave: () => clearTimeout(early) };
 }
