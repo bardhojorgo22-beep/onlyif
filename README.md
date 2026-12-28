@@ -12,6 +12,12 @@ The lift in a building breaks. Most neighbours would pay, but each has a conditi
 
 It's the same for a shared boiler, a minimum order from a supplier, a pitch that needs ten players, or five studios buying one machine.
 
+### The problem is real
+
+- **Serbia, 2024:** one resident's anonymous post, with a photo of the notice, [tells of](https://biznis.kurir.rs/info-biz/9521131/upravnik-zgrade-u-srbiji-od-stanara-trazio-po-200-evra-za-popravku-lifta) a lift repair that cost another €200 per flat. Some refused, and the lift was to get a chip so that only those who paid could use it.
+- **Spain:** 38% of apartment communities had members who hadn't paid, €1,601 million in all, [according to the property administrators' council](https://cgcafe.org/wp-content/uploads/2025/02/Badexcug-Comunidades-de-Propietarios_BCP_Nota-de-Prensa_05122024.pdf) (2017 data).
+- **Albania:** by law, lifts belong to all the owners together, and paying the administration fee late adds 30% of it per month ([Law 55/2025](https://qeverisjavendore.gov.al/wp-content/uploads/2025/08/ligj-2025-07-03-55.pdf), articles 6 and 33).
+
 **Who it's for:** anyone who has to get a small group to pay for one thing together, starting with the person who looks after an apartment building.
 
 ## How it works
@@ -112,6 +118,10 @@ stellar contract build --out-dir ../web/wasm   # needs the Stellar CLI 30+
 - The RPC server keeps transactions for a limited time, so old plans show that they were paid but not by whom.
 
 ## Also out there
+
+- [Kickstarter](https://help.kickstarter.com/hc/en-us/articles/115005126434) already charges people only if a goal is met. There the condition is the same for everyone: the total.
+- [Ripple](https://github.com/Faadil1/ripple), also on Stellar, settles commitments that depend on each other in one transaction, and its conditions can be richer than these. It puts the money in escrow first. OnlyIf takes no deposit.
+- Putting several people's signed authorizations into one transaction is a documented Stellar pattern, shown in the [atomic multiswap example](https://github.com/stellar/soroban-examples/tree/main/atomic_multiswap). What's added here is the use: personal conditions for a group payment.
 
 Escrow and pot projects for groups exist on Stellar, such as [Headcount](https://github.com/kyisaiah47/headcount) and [Stellar Bazaar](https://github.com/Stellar-Bazaar/stellar-bazaar-core). They collect the money first. The idea of pledges that only count if enough others join is older than blockchains: economists call it an assurance contract.
 
