@@ -199,7 +199,7 @@ export function pledgePanel({ id, plan, key, nameOf, during, redraw }) {
         status.textContent = ` ${explain(e)}`;
         button.disabled = false;
       }
-    } }, 'Sign with Freighter instead');
+    } }, 'Sign with Varial (Freighter) instead');
     return h('p', { class: 'small' }, 'You’re signing with a test account that this browser keeps. ', button, status);
   }
 
