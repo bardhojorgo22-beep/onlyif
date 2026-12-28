@@ -1,0 +1,98 @@
+// Clicks through the whole site in real browsers, on testnet.
+// Run: npx playwright install && npm run browser
+// Options: BASE=<address> (default: starts its own copy), and browser names as
+// arguments (default: chromium firefox webkit).
+import assert from 'node:assert/strict';
+import * as playwright from 'playwright';
+import { preview } from 'vite';
+
+const SLOW = { timeout: 90_000 };
+const SIZES = { phone: { width: 320, height: 640 }, computer: { width: 1440, height: 900 } };
+const engines = process.argv.length > 2 ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit'];
+const own = process.env.BASE ? null : await preview({ preview: { port: 4395 } });
+const base = process.env.BASE ?? 'http://localhost:4395';
+
+/** Opens a page that fails the test on any script error. */
+async function visit(browser, size, path = '/') {
+  const context = await browser.newContext({ viewport: SIZES[size] });
+  const page = await context.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  await page.goto(base + path);
+  return page;
+}
+const sees = (page, text) => page.getByText(text).first().waitFor(SLOW);
+const press = (page, name) => page.getByRole('button', { name }).click(SLOW);
+
+async function guidedDemo(browser, size) {
+  const page = await visit(browser, size);
+  await press(page, 'Bring in the neighbours');
+  await press(page, 'Try to charge them anyway');
+  await sees(page, 'Contract error 107');
+  await press(page, 'Add my signature');
+  await press(page, 'Sign my pledge');
+  await press(page, 'Settle for everyone');
+  await sees(page, '+€900');
+  for (const [trick, answer] of [
+    ['Ben spends his money', 'The whole transaction failed.'],
+    ['Someone raises Dan', 'The signature doesn’t match'],
+    ['Eva changes her mind', 'Contract error 110'],
+  ]) {
+    await press(page, new RegExp(trick));
+    await sees(page, answer);
+  }
+  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(sideways <= 0, `scrolls sideways by ${sideways}px`);
+  assert.deepEqual(page.errors, []);
+}
+
+async function planWithTwoPeople(browser) {
+  const ana = await visit(browser, 'computer', '/#/new');
+  await ana.fill('#title', 'Football pitch');
+  await ana.fill('#goal', '90');
+  await ana.selectOption('#from', 'now');
+  await press(ana, 'Start the plan');
+  await sees(ana, 'Be the first to sign');
+  const ben = await visit(browser, 'phone', new URL(ana.url()).hash.replace(/^/, '/'));
+  const sign = async (page, name, cap, min) => {
+    await page.fill('#name', name);
+    await page.fill('#cap', cap);
+    await page.fill('#min', min);
+    await press(page, 'Sign my pledge');
+    await sees(page, 'You’re in');
+  };
+  await sees(ben, 'Be the first to sign');
+  await sign(ana, 'Ana', '60', '2');
+  await sees(ben, 'Ana wants 2 people');
+  await sign(ben, 'Ben', '50', '1');
+  await press(ben, 'Settle for everyone');
+  await sees(ben, 'Paid, all at once');
+  await sees(ana, 'Paid, all at once');
+  assert.match(await ana.locator('table').innerText(), /€45[\s\S]*€45/);
+  assert.deepEqual([...ana.errors, ...ben.errors], []);
+}
+
+let failed = 0;
+async function check(name, run) {
+  const start = Date.now();
+  try {
+    await run();
+    console.log(`ok   ${name} (${Math.round((Date.now() - start) / 1000)} s)`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL ${name}: ${e.message}`);
+  }
+}
+// One browser at a time: the public test network limits how fast we may ask.
+for (const engine of engines) {
+  const browser = await playwright[engine].launch();
+  await Promise.all([
+    check(`${engine}: guided demo and three cheats, 320 px wide`, () => guidedDemo(browser, 'phone')),
+    check(`${engine}: guided demo and three cheats, 1440 px wide`, () => guidedDemo(browser, 'computer')),
+    check(`${engine}: two people share a plan`, () => planWithTwoPeople(browser)),
+  ]);
+  await browser.close();
+}
+await own?.close();
+console.log(failed ? `${failed} failed` : 'all checks passed');
+process.exitCode = failed ? 1 : 0;

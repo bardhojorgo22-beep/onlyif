@@ -151,3 +151,36 @@ errors. That is automated testing on a computer, not a real phone.
 I also read the contract as an attacker would. One question was worth a test: can
 somebody list the contract itself as a fake participant, to make a group look
 larger? They can't, even if money was sent to it by mistake.
+
+## 28 Dec, night: a strict review
+
+I had the project reviewed by separate AI agents that hadn't seen how it was
+built: one as a strict judge, one as an attacker, one as a first-time visitor.
+The judge found real mistakes, and all of these are fixed:
+
+- **A network hiccup could mark a neighbour as broke.** A failed balance check
+  counted as zero, and that answer was kept until you reloaded the page.
+- **"Nobody was charged" could be wrong.** If the connection dropped after sending,
+  the page called it a refusal. Now it keeps asking until the transaction has gone
+  through or is too old to, and says so when it can't tell.
+- **A 31st pledge blocked a plan**, although 30 of them could have settled.
+- **A failed withdrawal said nothing**, so you could think you were out.
+- The README gave the largest group's *maximum* fee as its fee. It paid 0.033 XLM.
+
+New tests cover the first three. `npm run browser` clicks through the site in three
+browsers, and GitHub now rebuilds the contracts and compares them byte for byte with
+the ones in the repo:
+
+```
+$ npm run browser
+ok   chromium: guided demo and three cheats, 320 px wide (56 s)
+ok   chromium: guided demo and three cheats, 1440 px wide (62 s)
+ok   chromium: two people share a plan (65 s)
+ok   firefox: two people share a plan (62 s)
+ok   firefox: guided demo and three cheats, 1440 px wide (64 s)
+ok   firefox: guided demo and three cheats, 320 px wide (65 s)
+ok   webkit: two people share a plan (49 s)
+ok   webkit: guided demo and three cheats, 320 px wide (54 s)
+ok   webkit: guided demo and three cheats, 1440 px wide (58 s)
+all checks passed
+```

@@ -7,7 +7,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        crate: [contract, testmoney]
+        include:
+          - { crate: contract, wasm: onlyif }
+          - { crate: testmoney, wasm: testmoney }
     defaults: { run: { working-directory: '${{ matrix.crate }}' } }
     steps:
       - uses: actions/checkout@v4
@@ -15,6 +17,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      # The compiled contract in the repo, which is the one on testnet, has to
+      # come from this source.
+      - uses: stellar/stellar-cli@v30.1.0
+      - run: stellar contract build --out-dir /tmp/wasm
+      - run: cmp /tmp/wasm/${{ matrix.wasm }}.wasm ../web/wasm/${{ matrix.wasm }}.wasm
   web:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }

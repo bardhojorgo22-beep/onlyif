@@ -14,7 +14,8 @@
     "capacity": "node scripts/capacity.mjs",
     "deploy": "node scripts/deploy.mjs",
     "start": "vite",
-    "board": "node scripts/board.mjs"
+    "board": "node scripts/board.mjs",
+    "browser": "vite build && node e2e/run.mjs"
   },
   "dependencies": {
     "@fontsource-variable/familjen-grotesk": "^6.0.1",
@@ -22,6 +23,7 @@
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {
+    "playwright": "^1.66.1",
     "vite": "^8.4.6"
   },
   "overrides": {

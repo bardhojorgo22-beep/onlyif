@@ -7,7 +7,11 @@ import {
 export const NETWORK = Networks.TESTNET;
 export const RPC_URL = 'https://soroban-testnet.stellar.org';
 export const XLM = Asset.native().contractId(NETWORK);
-const LEDGER_MS = 5000;
+/** Ledgers close about every 5 seconds. Counting on 4 keeps pledges valid until the deadline. */
+const LEDGER_MS = 4000;
+/** A transaction that isn't in a ledger after this long never will be. */
+const TX_SECONDS = 60;
+const POLL_SECONDS = 0.75;
 /**
  * The largest group the site will settle. The network allows 16 KB of events in
  * one transaction, and simulation doesn't check it. 31 people paying in test
@@ -36,11 +40,14 @@ const REASONS = {
   13: 'That account can’t receive this currency yet.',
 };
 
-/** The network refused a call. `code` is the contract's own error, if it gave one. */
+/**
+ * The network refused a call, so it changed nothing. `code` is the contract's own
+ * error, if it gave one. Any other kind of error means we don't know.
+ */
 export class Refused extends Error {
   constructor(detail) {
     const code = Number(/Error\(Contract, #(\d+)\)/.exec(detail)?.[1]) || null;
-    super(REASONS[code] ?? 'The network refused this.');
+    super(REASONS[code] ?? (detail === 'NOT_FOUND' ? 'The network didn’t take it in time.' : 'The network refused this.'));
     this.code = code;
     this.detail = detail;
   }
@@ -139,7 +146,7 @@ async function read(contract, name, args) {
 const invoke = (contract, fn, args, auth = []) => Operation.invokeContractFunction({ contract, function: fn, args, auth });
 
 const build = (account, op) => new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK })
-  .addOperation(op).setTimeout(60).build();
+  .addOperation(op).setTimeout(TX_SECONDS).build();
 
 const RPC_BUSY = -32004;
 /** The extra work and fee (in stroops, 0.02 XLM) that go with spare room. */
@@ -193,13 +200,26 @@ export async function prepare({ contract, name, args, payer, signers = [], auth,
   return ready;
 }
 
-/** Sends a prepared call and waits until it is final. */
+/** Sends a prepared call and waits until it is final, or too old to go through. */
 export async function submit(tx) {
-  const sent = await server.sendTransaction(tx);
-  if (sent.status !== 'PENDING') throw new Refused(`${sent.status} ${JSON.stringify(sent.errorResult ?? '')}`);
-  const done = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 750 });
-  if (done.status !== 'SUCCESS') throw Object.assign(new Refused(done.status), { hash: sent.hash });
-  return { hash: sent.hash, ledger: done.ledger, value: done.returnValue ? scValToNative(done.returnValue) : null };
+  const id = toHex(tx.hash());
+  // If the connection drops here, it may have arrived anyway. Polling will tell.
+  const sent = await server.sendTransaction(tx).catch(() => null);
+  if (sent && sent.status !== 'PENDING') throw new Refused(`${sent.status} ${JSON.stringify(sent.errorResult ?? '')}`);
+  const done = await poll(id);
+  if (done.status !== 'SUCCESS') throw Object.assign(new Refused(done.status), { hash: id });
+  return { hash: id, ledger: done.ledger, value: done.returnValue ? scValToNative(done.returnValue) : null };
+}
+
+async function poll(id) {
+  for (let lost = 0; ; lost++) {
+    try {
+      return await server.pollTransaction(id, { attempts: (TX_SECONDS + 15) / POLL_SECONDS, sleepStrategy: () => POLL_SECONDS * 1000 });
+    } catch {
+      if (lost === 10) throw Object.assign(new Error('The connection dropped, so it isn’t clear yet whether that went through.'), { unknown: true });
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
 }
 
 export const send = async (call) => submit(await prepare(call));
