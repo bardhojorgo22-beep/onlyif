@@ -6,7 +6,7 @@ import { building, flatsFor } from './building.js';
 import { CONTRACT as contract, EURO as token } from './config.js';
 import { findGroup } from './group.js';
 import * as onlyif from './onlyif.js';
-import { h, money, terms, txLink, whyOut } from './ui.js';
+import { h, money, runWith, terms, txLink, whyOut } from './ui.js';
 
 const X = 10_000_000n;
 const GOAL = 900n * X;
@@ -45,24 +45,13 @@ export function demo() {
   /** A button that runs something on the network and reports what happened. */
   function action(label, busy, run, cls = '') {
     const status = h('div', { class: 'status', role: 'status' });
-    const button = h('button', { class: cls, onclick: async () => {
-      button.disabled = true;
-      status.replaceChildren(h('p', { class: 'busy' }, busy));
-      try {
-        const kids = await run((text) => status.replaceChildren(h('p', { class: 'busy' }, text)));
-        status.replaceChildren(...[kids ?? []].flat());
-      } catch (e) {
-        console.error(e);
-        status.replaceChildren(h('p', { class: 'bad' }, e.message || 'Something went wrong. Please try again.'));
-        button.disabled = false;
-      }
-    } }, label);
+    const button = h('button', { class: cls, onclick: () => runWith(button, status, busy, run) }, label);
     return { button, status };
   }
 
   const verdict = (e) => h('div', { class: 'refusal' },
     h('strong', {}, e.code ? 'The contract said no.' : 'The network said no.'),
-    e.code ? ` ${e.message} Contract error ${e.code}.` : /Error\(Auth/.test(e.detail) ? ' The signature doesn’t match those terms.' : ` ${e.message}`, ' Nobody was charged.');
+    e.code ? ` ${e.message}` : /Error\(Auth/.test(e.detail) ? ' The signature doesn’t match those terms.' : ` ${e.message}`, ' Nobody was charged.', e.code && h('span', { class: 'small' }, ` (Contract error ${e.code})`));
 
   // ---- opening ----
 
@@ -70,13 +59,13 @@ export function demo() {
   const preview = TERMS.map((t, i) => ({ who: NAMES[i], ...t }));
   look(preview);
 
-  const start = action('Bring in the neighbours', 'Making test accounts…', async (say) => {
+  const start = action('Bring in the neighbours', 'Setting up, about 15 seconds…', async (say) => {
     world.bank = await fund(Keypair.random());
     const keys = await crowd(world.bank, 7, '20');
     world.people = keys;
     world.firm = keys[6].publicKey();
     world.names = new Map(names.map((n, i) => [keys[i].publicKey(), n]));
-    say('Handing out test euros and writing the plan on the ledger…');
+    say('Saving the plan on Stellar…');
     const [plan] = await Promise.all([makePlan('New lift'), giveEuros(keys)]);
     Object.assign(world, plan);
     start.button.remove();
@@ -137,7 +126,7 @@ export function demo() {
   function you() {
     const cap = h('input', { type: 'range', min: 20, max: 400, step: 10, value: 200, id: 'cap' });
     const capOut = h('output', { for: 'cap' });
-    const min = h('select', { id: 'min' }, [1, 2, 3, 4, 5, 6, 7].map((n) => h('option', { value: n }, n === 1 ? 'any number of people' : `at least ${n} people`)));
+    const min = h('select', { id: 'min' }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n }, n === 1 ? 'any number of people join' : `at least ${n} people join`)));
     const needs = h('select', { id: 'needs' }, h('option', { value: '' }, 'nobody in particular'), NAMES.map((n) => h('option', { value: n }, n)));
     const hint = h('p', { class: 'hint', role: 'status' });
     const mine = () => ({ cap: BigInt(cap.value) * X, minPeople: Number(min.value), needs: needs.value ? [needs.value] : [] });
@@ -161,12 +150,11 @@ export function demo() {
       world.all = [...world.slips, pledge];
       const r = look(world.all);
       if (!r.ready) {
-        signIt.button.disabled = false;
         return h('p', {}, 'Signed, and the money is still in your account. It just can’t go ahead yet. Change your terms and sign again.');
       }
       [cap, min, needs].forEach((x) => { x.disabled = true; });
       signIt.button.remove();
-      finish(r);
+      finish();
       return h('p', {}, 'Signed. That sent nothing and cost nothing: it’s only a signature, made in your browser.');
     }, 'main');
 
@@ -183,10 +171,22 @@ export function demo() {
 
   // ---- everyone pays ----
 
-  function finish(result) {
-    const go = action('Settle for everyone', 'One transaction, six people…', async () => {
-      const done = await settle(world.all);
-      const paid = new Map(result.group.map((p, i) => [p.who, done.value[i]]));
+  /** Settles, or finds out that it already happened if the connection dropped. */
+  async function settleOnce() {
+    try {
+      const { hash, value } = await settle(world.all);
+      return { hash, paid: new Map(findGroup(GOAL, world.all).group.map((p, i) => [p.who, value[i]])) };
+    } catch (e) {
+      const receipt = (e.code === 103 || e.unknown) && await onlyif.getReceipt({ contract, token, id: world.id });
+      if (!receipt?.hash) throw e;
+      return receipt;
+    }
+  }
+
+  function finish() {
+    const go = action('Charge everyone now', 'One transaction, six people…', async () => {
+      const done = await settleOnce();
+      const { paid } = done;
       block.update(world.all.map((p, i) => ({ name: nameOf(p.who), state: 'paid', paid: paid.get(p.who), order: i })), { paid: true, text: 'Lift repaired' });
       go.button.remove();
       again();
@@ -208,14 +208,27 @@ export function demo() {
   // ---- attacks ----
 
   function again() {
+    const buttons = [];
     const trial = (title, busy, run) => {
-      const a = action(title, busy, run);
+      // One at a time: they use the same accounts.
+      const a = action(title, busy, async (say) => {
+        buttons.forEach((b) => { b.disabled = true; });
+        try {
+          const answer = await run(say);
+          block.update(world.all.map((p) => ({ name: nameOf(p.who), state: 'shut', note: 'not charged' })), { text: 'Nobody was charged' });
+          return answer;
+        } finally {
+          buttons.forEach((b) => { b.disabled = false; });
+        }
+      });
+      buttons.push(a.button);
       return h('li', {}, a.button, a.status);
     };
     const fresh = async (say) => {
       say('Starting a second plan with the same six people…');
       const plan = await makePlan('Second try');
       plan.all = [...plan.slips, await sign(plan.id, plan.until, 5, { cap: 200n * X, minPeople: 1, needs: [] })];
+      look(plan.all);
       return plan;
     };
     step(
@@ -256,7 +269,8 @@ export function demo() {
           const no = await expectNo(() => settle(plan.all, plan.id));
           return [no, h('p', {}, txLink(gone.hash, 'See Eva withdraw'))];
         })),
-      h('p', {}, h('a', { class: 'button', href: '#/new' }, 'Start a plan with real people')),
+      h('div', { class: 'apart' }, h('h2', {}, 'Your turn'), h('p', {}, 'Start a plan, send the link round, and let everyone add their own conditions.'),
+        h('a', { class: 'button', href: '#/new' }, 'Start a plan with real people')),
     );
   }
 

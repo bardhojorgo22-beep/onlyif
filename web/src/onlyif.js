@@ -373,7 +373,7 @@ export async function getReceipt({ contract, token, id }) {
     const plain = tx.events.contractEventsXdr.flat().map((e) => ({
       source: StrKey.encodeContract(e.contractId.value), topics: e.body.value.topics.map(scValToNative), data: scValToNative(e.body.value.data),
     }));
-    return { ledger, hash: event.txHash, paid: paidIn(plain, { contract, token, id }) };
+    return { ledger, hash: event.txHash, at: event.ledgerClosedAt, paid: paidIn(plain, { contract, token, id }) };
   } catch (e) {
     console.warn('No details for the settlement', e);
     return { ledger, hash: null, paid: new Map() };

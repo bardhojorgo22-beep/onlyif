@@ -34,7 +34,7 @@ async function guidedDemo(browser, size) {
   await sees(page, 'Contract error 107');
   await press(page, 'Add my signature');
   await press(page, 'Sign my pledge');
-  await press(page, 'Settle for everyone');
+  await press(page, 'Charge everyone now');
   await sees(page, '+€900');
   for (const [trick, answer] of [
     ['Ben spends his money', 'The whole transaction failed.'],
@@ -74,7 +74,7 @@ async function planWithTwoPeople(browser) {
   await sign(ana, 'Ana', '60', '2');
   await sees(ben, 'Ana wants 2 people');
   await sign(ben, 'Ben', '50', '1');
-  await press(ben, 'Settle for everyone');
+  await press(ben, 'Charge everyone now');
   await sees(ben, 'Paid, all at once');
   await sees(ana, 'Paid, all at once');
   assert.match(await ana.locator('table').innerText(), /€45[\s\S]*€45/);
