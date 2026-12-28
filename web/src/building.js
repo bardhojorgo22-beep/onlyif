@@ -46,7 +46,7 @@ export function flatsFor(people, result, nameOf) {
   return people.map((p) => {
     const at = result.group.findIndex((g) => g.who === p.who);
     const fell = result.out.findIndex((o) => o.pledge.who === p.who);
-    const ifs = [p.minPeople > 1 && `${p.minPeople}+ people`, ...p.needs.map(nameOf)].filter(Boolean);
+    const ifs = [p.minPeople > 1 && `${p.minPeople}+ join`, ...p.needs.map(nameOf)].filter(Boolean);
     return {
       name: nameOf(p.who),
       note: `≤ ${money(p.cap)}${ifs.length ? `, if ${ifs.join(' and ')}` : ''}`,
