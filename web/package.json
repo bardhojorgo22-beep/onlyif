@@ -4,7 +4,7 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "build": "vite build",
@@ -13,6 +13,7 @@
     "prove": "node scripts/prove.mjs",
     "capacity": "node scripts/capacity.mjs",
     "deploy": "node scripts/deploy.mjs",
+    "eurc": "node scripts/eurc.mjs",
     "start": "vite",
     "board": "node scripts/board.mjs",
     "browser": "vite build && node e2e/run.mjs"

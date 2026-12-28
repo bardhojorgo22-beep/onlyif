@@ -1,0 +1,53 @@
+# Does what the README says, on machines that have nothing of this project.
+# It uses the public test network, so it runs by hand and not on every push.
+name: README on a clean machine
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/readme.yml]
+permissions:
+  contents: read
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    container: node:22
+    steps:
+      - name: Run the commands from "How to run it"
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/README.md" -o README.md
+          sed -n '/^## How to run it/,$p' README.md | sed -n '/^```sh/,/^```/p;/^```$/q' | grep -v '^```' > steps.sh
+          cat steps.sh
+          (NO_COLOR=1 bash -e steps.sh > site.log 2>&1 &)
+          for i in $(seq 60); do
+            url=$(grep -oE 'http://localhost:[0-9]+' site.log | head -1 || true)
+            if [ -n "$url" ] && curl -fs "$url" | grep '<title>'; then exit 0; fi
+            sleep 2
+          done
+          cat site.log; exit 1
+        shell: bash
+      - run: git checkout -q "$GITHUB_SHA" && npm ci
+        working-directory: onlyif/web
+      - run: npm test
+        working-directory: onlyif/web
+      - run: npm run prove
+        working-directory: onlyif/web
+      - run: npx playwright install --with-deps chromium
+        working-directory: onlyif/web
+      - run: npm run browser -- chromium
+        working-directory: onlyif/web
+  contract:
+    runs-on: ubuntu-latest
+    container: rust:latest
+    steps:
+      - run: git clone "https://github.com/$GITHUB_REPOSITORY" onlyif && cd onlyif && git checkout -q "$GITHUB_SHA"
+      - run: cargo test
+        working-directory: onlyif/contract
+      - run: cargo test
+        working-directory: onlyif/testmoney
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Scan every commit on every branch
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest git /repo --log-opts=--all --redact --verbose
