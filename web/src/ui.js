@@ -14,11 +14,11 @@ export function h(tag, props = {}, ...kids) {
   return el;
 }
 
-export const show = (units) => {
+/** Euros, with cents only when there are any. */
+export const money = (units) => {
   const n = Number(units) / 1e7;
-  return n.toLocaleString('en', { maximumFractionDigits: 2 });
+  return `€${n.toLocaleString('en', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 };
-export const money = (units) => `${show(units)} XLM`;
 
 /** Reads an amount someone typed. Returns null if it isn't one. */
 export function parseMoney(text) {
@@ -32,7 +32,7 @@ export const txLink = (hash, text = 'See the transaction') =>
 export const listNames = (names) => names.length < 2 ? names.join('')
   : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
-/** "up to 200 XLM, if at least 5 people join and Ana is in" */
+/** "up to €200, only if at least 5 people join and Ana is in" */
 export function terms({ cap, minPeople, needs }, nameOf) {
   const ifs = [];
   if (minPeople > 1) ifs.push(`at least ${minPeople} people join`);

@@ -70,3 +70,26 @@ plan at the same time: all passed, no console errors.
 The plan's name got longer, so I measured the group size again:
 [40 settled](https://stellar.expert/explorer/testnet/tx/f211f971cd6fd645799b6dcc03afbc925e16a616ff13da054a64e2e9fd8c333e),
 [41 failed](https://stellar.expert/explorer/testnet/tx/eb8474546fd31557cfb3e4b3519af2020db15e1cd09e8dffda480abe19a08946).
+
+## 28 Dec: euros instead of XLM, and a limit that was wrong
+
+Nobody thinks of a lift repair in XLM, so the site now uses a test euro. It is an
+ordinary Stellar asset, and a small contract (`testmoney/`) hands it out.
+
+The first try failed: the site still opened plans in XLM through a default value,
+while the pledges were signed for euros. The network refused them, as it should.
+The default is gone.
+
+Then I measured the group size again instead of assuming it. An event for an
+ordinary asset carries the asset's full name, so it is longer than one for XLM:
+
+| Paying in | Settled | Failed |
+| --- | --- | --- |
+| XLM | 40 | 41 |
+| Test euros | [31](https://stellar.expert/explorer/testnet/tx/d0556ce83c37b116365fa96e933356454da4a1ce0b51e378ffde22535c25f664) | [32](https://stellar.expert/explorer/testnet/tx/be07037ae71821058dd8171575cd4c4edc3239005b0b49a42a9b12e4f469ed70) |
+
+The site would have offered to settle groups of up to 40 and failed. It now stops
+at 30.
+
+`npm run prove` runs in euros too, and checks that signing cost the four people
+no network fee: their XLM balances don't change at all.

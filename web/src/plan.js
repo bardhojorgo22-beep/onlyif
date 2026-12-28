@@ -1,17 +1,16 @@
 // Real plans: one person starts it, others join from the link. There is no
 // server. Signed pledges travel on the plan's board inside the contract.
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
-import { fund } from './accounts.js';
+import { fund, giveEuros } from './accounts.js';
 import { building, flatsFor } from './building.js';
-import { CONTRACT as contract } from './config.js';
+import { CONTRACT as contract, EURO as token } from './config.js';
 import { findGroup } from './group.js';
 import * as onlyif from './onlyif.js';
-import { h, money, parseMoney, show, terms, txLink, whyOut } from './ui.js';
+import { h, money, parseMoney, terms, txLink, whyOut } from './ui.js';
 
-const token = onlyif.XLM;
 const POLL_MS = 6000;
-/** What an account must keep on Stellar, plus room for fees. */
-const KEEP = 20_000_000n;
+/** Enough XLM to exist on Stellar and pay fees for a while. */
+const FEES = 50_000_000n;
 
 /** This browser's testnet account. Made on first use and kept in the browser. */
 function myKey() {
@@ -21,9 +20,15 @@ function myKey() {
   localStorage.setItem('onlyif-key', key.secret());
   return key;
 }
-async function ready(key) {
-  const balance = await onlyif.getMoney(token, key.publicKey()).catch(() => 0n);
-  if (balance < KEEP) await fund(key);
+/** Euros an account has. One that never held any counts as empty. */
+const eurosOf = (who) => onlyif.getMoney(token, who).catch(() => 0n);
+
+/** Makes sure this account can pay fees and has at least `euros`. */
+async function ready(key, euros = 0n) {
+  const who = key.publicKey();
+  const [xlm, has] = await Promise.all([onlyif.getMoney(onlyif.XLM, who).catch(() => 0n), eurosOf(who)]);
+  if (xlm < FEES) await fund(key);
+  if (has < euros) await giveEuros([key]);
 }
 
 const submitForm = (form, busy, run) => {
@@ -47,6 +52,12 @@ const submitForm = (form, busy, run) => {
 };
 const need = (ok, message) => { if (!ok) throw new Error(message); };
 
+async function testPayee() {
+  const key = await fund(Keypair.random());
+  await giveEuros([key]);
+  return key.publicKey();
+}
+
 // ---- starting one ----------------------------------------------------------
 
 export function newPlan() {
@@ -56,7 +67,7 @@ export function newPlan() {
   const time = h('select', { id: 'time' }, h('option', { value: 3600 }, 'an hour'), h('option', { value: 86400 }, 'a day'), h('option', { value: 604800 }, 'a week'));
   const form = h('form', { class: 'form' },
     h('label', { for: 'title' }, 'What is it for?'), title,
-    h('label', { for: 'goal' }, 'What does it cost, in test XLM?'), goal,
+    h('label', { for: 'goal' }, 'What does it cost, in test euros?'), goal,
     h('label', { for: 'payee' }, 'Who gets paid?'), payee,
     h('label', { for: 'time' }, 'It has to come together within'), time,
     h('button', { type: 'submit', class: 'main' }, 'Start the plan'));
@@ -66,13 +77,17 @@ export function newPlan() {
     need(amount > 0n, 'Write the cost as a number, like 900 or 12.50.');
     const to = payee.value.trim();
     need(!to || StrKey.isValidEd25519PublicKey(to), 'That isn’t a Stellar address. It should start with G.');
+    if (to) {
+      await onlyif.getMoney(token, to).catch(() => {
+        throw new Error('That account can’t receive test euros yet. Leave this empty to use a new one.');
+      });
+    }
     const key = myKey();
     say('Getting test money…');
-    await ready(key);
-    const receiver = to || (await fund(Keypair.random())).publicKey();
+    const [receiver] = await Promise.all([to || testPayee(), ready(key)]);
     say('Writing the plan on the ledger…');
     const opened = await onlyif.openPlan({
-      contract, title: title.value.trim(), organiser: key, payee: receiver, goal: amount,
+      contract, token, title: title.value.trim(), organiser: key, payee: receiver, goal: amount,
       deadline: Math.floor(Date.now() / 1000) + Number(time.value),
     });
     location.hash = `#/plan/${opened.id}`;
@@ -99,6 +114,7 @@ export function planPage(id) {
 
 async function run(el, id, isGone, setTimer) {
   const plan = await onlyif.getPlan(contract, id);
+  if (plan.token !== token) throw new Error('This plan uses a currency this site doesn’t know.');
   const key = myKey();
   const me = key.publicKey();
   const deadline = Number(plan.deadline);
@@ -135,8 +151,8 @@ async function run(el, id, isGone, setTimer) {
     const seen = vetted.get(p.slip);
     if (seen !== undefined && !again) return seen;
     const [round, balance] = await Promise.all([
-      onlyif.getRound(contract, id, p.who), onlyif.getMoney(token, p.who).catch(() => 0n)]);
-    const problem = round !== p.round ? 'withdrew' : balance < p.cap + KEEP ? 'doesn’t have the money right now' : null;
+      onlyif.getRound(contract, id, p.who), eurosOf(p.who)]);
+    const problem = round !== p.round ? 'withdrew' : balance < p.cap ? 'doesn’t have the money right now' : null;
     vetted.set(p.slip, problem);
     return problem;
   }
@@ -192,7 +208,7 @@ async function run(el, id, isGone, setTimer) {
       h('h2', {}, 'Paid, all at once'),
       paid.length ? h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Paid'))),
-        h('tbody', {}, paid.map((p) => h('tr', {}, h('th', { scope: 'row' }, p.name), h('td', {}, show(p.paid)))))) : '',
+        h('tbody', {}, paid.map((p) => h('tr', {}, h('th', { scope: 'row' }, p.name), h('td', {}, money(p.paid)))))) : '',
       h('p', {}, receipt.hash ? txLink(receipt.hash) : `Settled in ledger ${receipt.ledger}.`));
     mineBox.replaceChildren();
   }
@@ -225,7 +241,7 @@ async function run(el, id, isGone, setTimer) {
         ? [h('p', {}, `Everyone’s conditions hold. Shares run from ${money(result.shares[0])} to ${money(result.shares.at(-1))}. Anyone can press this.`),
           tooMany ? h('p', { class: 'bad' }, `More than ${onlyif.MAX_GROUP} people don’t fit in one Stellar transaction, so this group is too large to settle.`) : settle, status]
         : [h('ol', { class: 'chain' }, result.out.map((o) => h('li', {}, whyOut(o, nameOf)))),
-          result.short > 0n && h('p', {}, `Those whose conditions hold are ${money(result.short)} short.`)],
+          !result.out.length && h('p', {}, `Everyone’s conditions hold, but it’s ${money(result.short)} short.`)],
     ]).flat().filter(Boolean));
   }
 
@@ -235,12 +251,12 @@ async function run(el, id, isGone, setTimer) {
     const old = people.find((p) => p.who === me);
     const others = people.filter((p) => p.who !== me);
     const name = h('input', { id: 'name', maxlength: 24, required: true, autocomplete: 'given-name', value: names.get(me) ?? localStorage.getItem('onlyif-name') ?? '' });
-    const cap = h('input', { id: 'cap', inputmode: 'decimal', required: true, value: old ? show(old.cap).replace(/,/g, '') : '' });
+    const cap = h('input', { id: 'cap', inputmode: 'decimal', required: true, value: old ? String(Number(old.cap) / 1e7) : '' });
     const min = h('input', { id: 'min', type: 'number', min: 1, max: onlyif.MAX_GROUP, value: old?.minPeople ?? 1 });
     const boxes = others.slice(0, 20).map((p) => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: p.who, checked: old?.needs.includes(p.who) }), nameOf(p.who)));
     const form = h('form', { class: 'form', oninput: () => { editing = true; } },
       h('label', { for: 'name' }, 'Your name'), name,
-      h('label', { for: 'cap' }, 'I’m in for up to, in test XLM'), cap,
+      h('label', { for: 'cap' }, 'I’m in for up to, in test euros'), cap,
       h('label', { for: 'min' }, 'only if this many people join, me included'), min,
       boxes.length ? h('fieldset', {}, h('legend', {}, 'and only if they’re in'), boxes) : '',
       h('button', { type: 'submit', class: 'main' }, old ? 'Replace my pledge' : 'Sign my pledge'));
@@ -251,8 +267,8 @@ async function run(el, id, isGone, setTimer) {
       need(amount > 0n, 'Write the amount as a number, like 150 or 12.50.');
       need(needs.length <= 5, 'You can name up to five people.');
       say('Getting your test account ready…');
-      await ready(key);
-      need(await onlyif.getMoney(token, me) >= amount + KEEP, 'Your test account doesn’t have that much.');
+      await ready(key, amount);
+      need(await eurosOf(me) >= amount, 'Test accounts get up to €1,000, so sign for less than that.');
       // An older signature would still work next to a new one, so cancel it first.
       if (old) { say('Cancelling your old pledge…'); await onlyif.withdraw({ contract, id, signer: key }); }
       const pledge = await onlyif.signPledge({

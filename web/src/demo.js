@@ -1,16 +1,15 @@
 // The guided demo: five neighbours have signed, and the visitor is the one
 // person missing. Every step is a real testnet transaction or a real refusal.
 import { Keypair } from '@stellar/stellar-sdk';
-import { crowd, fund, pay } from './accounts.js';
+import { crowd, fund, giveEuros } from './accounts.js';
 import { building, flatsFor } from './building.js';
-import { CONTRACT as contract } from './config.js';
+import { CONTRACT as contract, EURO as token } from './config.js';
 import { findGroup } from './group.js';
 import * as onlyif from './onlyif.js';
-import { h, money, show, terms, txLink, whyOut } from './ui.js';
+import { h, money, terms, txLink, whyOut } from './ui.js';
 
 const X = 10_000_000n;
 const GOAL = 900n * X;
-const token = onlyif.XLM;
 const NAMES = ['Ana', 'Ben', 'Cleo', 'Dan', 'Eva'];
 const TERMS = [
   { cap: 250n * X, minPeople: 5, needs: [] },
@@ -62,8 +61,8 @@ export function demo() {
   }
 
   const verdict = (e) => h('div', { class: 'refusal' },
-    h('strong', {}, 'The contract said no.'), ` ${e.message} `,
-    h('span', { class: 'code' }, e.code ? `Contract error ${e.code}.` : 'The signature doesn’t match the terms.'), ' Nobody was charged.');
+    h('strong', {}, e.code ? 'The contract said no.' : 'The network said no.'),
+    e.code ? ` ${e.message} Contract error ${e.code}.` : ' The signature doesn’t match those terms.', ' Nobody was charged.');
 
   // ---- opening ----
 
@@ -73,12 +72,13 @@ export function demo() {
 
   const start = action('Bring in the neighbours', 'Making test accounts…', async (say) => {
     world.bank = await fund(Keypair.random());
-    const { keys } = await crowd(world.bank, 7, '1200');
+    const keys = await crowd(world.bank, 7, '20');
     world.people = keys;
     world.firm = keys[6].publicKey();
     world.names = new Map(names.map((n, i) => [keys[i].publicKey(), n]));
-    say('Writing the plan on the ledger…');
-    Object.assign(world, await makePlan('New lift'));
+    say('Handing out test euros and writing the plan on the ledger…');
+    const [plan] = await Promise.all([makePlan('New lift'), giveEuros(keys)]);
+    Object.assign(world, plan);
     start.button.remove();
     meet();
     return h('p', {}, 'The plan is on Stellar’s test network. ', txLink(world.planHash));
@@ -89,12 +89,12 @@ export function demo() {
     h('p', { class: 'lead' }, `The lift is broken and the repair costs ${money(GOAL)}. Five neighbours would pay, each on their own conditions. You live here too.`),
     h('p', {}, 'Nobody hands over money first, and nobody has to hold it. Each person signs what they’d agree to. When it all fits, one transaction charges everyone at once.'),
     start.button, start.status,
-    h('p', { class: 'small' }, 'This runs on Stellar’s test network with test money. No wallet or sign-up.'),
+    h('p', { class: 'small' }, 'This runs on Stellar’s test network with test euros. No wallet or sign-up.'),
   );
 
   async function makePlan(title) {
     const deadline = Math.floor(Date.now() / 1000) + 3600;
-    const opened = await onlyif.openPlan({ contract, title, organiser: world.bank, payee: world.firm, goal: GOAL, deadline });
+    const opened = await onlyif.openPlan({ contract, token, title, organiser: world.bank, payee: world.firm, goal: GOAL, deadline });
     const until = await onlyif.ledgerAt(deadline);
     const { id } = opened;
     const slips = await Promise.all(TERMS.map((t, i) => sign(id, until, i, t)));
@@ -193,8 +193,8 @@ export function demo() {
       return [
         h('table', {},
           h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Said up to'), h('th', {}, 'Paid'))),
-          h('tbody', {}, world.all.map((p) => h('tr', {}, h('th', { scope: 'row' }, nameOf(p.who)), h('td', {}, show(p.cap)), h('td', {}, show(paid.get(p.who)))))),
-          h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Lift company'), h('td', {}, ''), h('td', {}, `+${show(GOAL)}`)))),
+          h('tbody', {}, world.all.map((p) => h('tr', {}, h('th', { scope: 'row' }, nameOf(p.who)), h('td', {}, money(p.cap)), h('td', {}, money(paid.get(p.who)))))),
+          h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Lift company'), h('td', {}, ''), h('td', {}, `+${money(GOAL)}`)))),
         h('p', {}, 'Six signatures, six payments and one transaction. The contract held the money only while that transaction ran. ', txLink(done.hash)),
       ];
     }, 'main');
@@ -228,17 +228,17 @@ export function demo() {
           say('The settlement is ready to send. Ben empties his account…');
           const ben = world.people[1];
           const left = await onlyif.getMoney(token, ben.publicKey());
-          const spent = String(Number(left - 20n * X) / 1e7);
-          await pay(ben, world.firm, spent);
+          const spent = left - 20n * X;
+          await onlyif.transfer({ token, from: ben, to: world.firm, amount: spent });
           const ana = await onlyif.getMoney(token, keyOf('Ana'));
           say('Sending the settlement…');
           try { await onlyif.submit(tx); } catch (e) {
             if (!e.hash) throw e;
             // Ben gets his money back, so the other two tricks start fresh.
-            await pay(world.people[6], ben.publicKey(), spent);
+            await onlyif.transfer({ token, from: world.people[6], to: ben.publicKey(), amount: spent });
             const same = ana === await onlyif.getMoney(token, keyOf('Ana'));
             return h('div', { class: 'refusal' }, h('strong', {}, 'The whole transaction failed.'),
-              same ? ' Ben couldn’t pay, so nobody did. Ana still has every coin. ' : ' ', txLink(e.hash, 'See it fail on the ledger'));
+              same ? ' Ben couldn’t pay, so nobody did. Ana still has every cent. ' : ' ', txLink(e.hash, 'See it fail on the ledger'));
           }
           throw new Error('That should have failed.');
         }),
