@@ -10,7 +10,7 @@ const toBytes = (answer) => (typeof answer === 'string'
 
 /** Asks the wallet for its account. The result can be used wherever a Keypair signs. */
 export async function connectWallet() {
-  const wallet = await import('@stellar/freighter-api');
+  const { default: wallet } = await import('@stellar/freighter-api');
   if (!(await wallet.isConnected()).isConnected) {
     throw new Error('No wallet found. This works with the Freighter extension on a computer.');
   }
