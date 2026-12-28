@@ -158,7 +158,7 @@ async function run(el, id, isGone, setTimer) {
   function waysOut(able) {
     const { join, relax } = unlock(plan.goal, able, onlyif.MAX_GROUP);
     const ways = [
-      join && (join.people === 1 ? `One more person, for ${money(join.each)} or more.` : `${join.people} more people, for ${money(join.each)} or more each.`),
+      join && `${join.people === 1 ? 'One more person' : `${join.people} more people`}, for ${money(join.each)} or more${join.people === 1 ? '' : ' each'}${join.everyone ? '' : ' (though not everybody here would be in)'}.`,
       ...relax.map((p) => `${nameOf(p.who)}, by dropping their conditions.`),
     ].filter(Boolean);
     return ways.length > 0 && h('div', { class: 'ways' }, h('p', {}, h('strong', {}, 'Any one of these would make it work:')), h('ul', {}, ways.map((w) => h('li', {}, w))));

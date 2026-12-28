@@ -3,7 +3,7 @@ import { CONTRACT as contract } from './config.js';
 import { unlock } from './group.js';
 import { eurosOf, ready } from './me.js';
 import * as onlyif from './onlyif.js';
-import { explain, h, money, need, parseMoney, submitForm } from './ui.js';
+import { explain, h, money, need, parseMoney, submitForm, terms } from './ui.js';
 import { connectWallet } from './wallet.js';
 
 /**
@@ -37,15 +37,22 @@ export function pledgePanel({ id, plan, key, nameOf, during, redraw }) {
     const draft = pledgeForm(old, others);
     if (!old && people.length && !result.ready) {
       const { join } = unlock(plan.goal, able, onlyif.MAX_GROUP);
-      if (join?.people === 1) draft.tip.textContent = `${money(join.each)} or more from you, without conditions, would make it work.`;
+      if (join?.people === 1 && join.everyone) draft.tip.textContent = `${money(join.each)} or more from you, without conditions, would make it work.`;
     }
     const loose = !old && hasSigned();
     el.replaceChildren(...[
       h('h2', {}, old ? 'You’re in' : 'Add your pledge'),
       !old && justLeft && h('p', { role: 'status' }, h('strong', {}, 'You’ve withdrawn.'), ' Your old signature no longer works.'),
       loose && h('p', { class: 'refusal' }, h('strong', {}, 'You signed before, and that still counts.'), ' Your pledge isn’t on the board any more, but someone who kept a copy could use it. Withdraw to cancel it, or sign again to replace it.'),
+      old && h('p', { class: 'lead' }, `You said ${terms(old, nameOf)}.`),
       h('p', {}, old ? 'Your money is still in your account. You can change your mind until it’s settled.' : 'You sign what you’d agree to. Your money stays in your account until everything fits.'),
-      draft.el, (old || loose) && h('p', { class: 'after' }, withdrawButton()), walletChoice()].filter(Boolean));
+      old ? changeLater(draft) : draft.el, (old || loose) && h('p', { class: 'after' }, withdrawButton()), walletChoice()].filter(Boolean));
+  }
+
+  /** Once you're in, the form is out of the way until you want it. */
+  function changeLater(draft) {
+    const box = h('details', { ontoggle: () => { form = box.open ? draft : null; } }, h('summary', {}, 'Change my pledge'), draft.el);
+    return box;
   }
 
   function pledgeForm(old, others) {
@@ -72,23 +79,23 @@ export function pledgePanel({ id, plan, key, nameOf, during, redraw }) {
 
     submitForm(draft.el, 'Signing…', during(async (say) => {
       form = draft;
-      const terms = { cap: parseMoney(cap.value), minPeople: Number(min.value) || 1, needs: ticked() };
+      const mine = { cap: parseMoney(cap.value), minPeople: Number(min.value) || 1, needs: ticked() };
       need(name.value.trim(), 'Add your name so the others know who you are.');
-      need(terms.cap > 0n, 'Write the amount as a number, like 150 or 12.50.');
-      need(terms.needs.length <= onlyif.MAX_NEEDS, `You can name up to ${onlyif.MAX_NEEDS} people.`);
-      await sign(name.value.trim(), terms, old, say);
+      need(mine.cap > 0n, 'Write the amount as a number, like 150 or 12.50.');
+      need(mine.needs.length <= onlyif.MAX_NEEDS, `You can name up to ${onlyif.MAX_NEEDS} people.`);
+      await sign(name.value.trim(), mine, old, say);
       form = null;
       await redraw();
     }));
     return draft;
   }
 
-  async function sign(name, terms, old, progress) {
+  async function sign(name, mine, old, progress) {
     const say = (text) => progress(signer === key ? text : `${text} Approve it in your wallet.`);
     say('Getting your test account ready…');
     if (signer !== key) await ready(key);
-    await ready(signer, terms.cap, key);
-    need(await eurosOf(me) >= terms.cap, 'Test accounts get up to €1,000, so sign for less than that.');
+    await ready(signer, mine.cap, key);
+    need(await eurosOf(me) >= mine.cap, 'Test accounts get up to €1,000, so sign for less than that.');
     // An older signature would still work next to a new one, so cancel it first.
     // A wallet may have signed in another browser, so there it always does.
     if (old || hasSigned() || signer !== key) {
@@ -97,7 +104,7 @@ export function pledgePanel({ id, plan, key, nameOf, during, redraw }) {
     }
     say('Signing your pledge…');
     const [round, until] = await Promise.all([onlyif.getRound(contract, id, me), onlyif.ledgerAt(Number(plan.deadline))]);
-    const pledge = await onlyif.signPledge({ contract, token: plan.token, id, signer, ...terms, round, until });
+    const pledge = await onlyif.signPledge({ contract, token: plan.token, id, signer, ...mine, round, until });
     localStorage.setItem(signedKey(), '1');
     say('Putting it on the board…');
     await onlyif.post({ contract, id, signer, payer: key, text: JSON.stringify({ name, pledge }) });

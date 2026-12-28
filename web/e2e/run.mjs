@@ -81,13 +81,14 @@ async function planWithTwoPeople(browser) {
   assert.equal(await ben.inputValue('#name'), 'Benny');
 
   // Replacing takes a while. The page must not offer a fresh form halfway.
+  await ana.getByText('Change my pledge').click();
   const button = ana.locator('button[type=submit]');
   await button.click();
   while (await button.isDisabled()) {
-    assert.doesNotMatch(await button.innerText(), /^Sign my pledge$/);
+    assert.notEqual(await button.textContent(), 'Sign my pledge');
     await ana.waitForTimeout(200);
   }
-  assert.equal(await button.innerText(), 'Replace my pledge');
+  assert.equal(await button.textContent(), 'Replace my pledge');
   await sign(ben, 'Ben', '50', '1');
   await press(ben, 'Charge everyone now');
   await sees(ben, 'Paid, all at once');

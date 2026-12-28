@@ -19,6 +19,7 @@
   background: var(--sky);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; min-height: 100dvh; }
 h1, h2 { line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; margin: 0 0 0.8rem; }
 h1 { font-size: clamp(2.3rem, 1.5rem + 3.2vw, 3.9rem); font-weight: 700; }
