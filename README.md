@@ -27,11 +27,10 @@ It's the same for a shared boiler, a minimum order from a supplier, a pitch that
 
 ### The problem is real
 
-- **Serbia, 2024:** one resident's anonymous post, with a photo of the notice, [tells of](https://biznis.kurir.rs/info-biz/9521131/upravnik-zgrade-u-srbiji-od-stanara-trazio-po-200-evra-za-popravku-lifta) a lift repair that cost another €200 per flat. Some refused, and the lift was to get a chip so that only those who paid could use it.
-- **Spain:** 38% of apartment communities had members who hadn't paid, €1,601 million in all, [according to the property administrators' council](https://cgcafe.org/wp-content/uploads/2025/02/Badexcug-Comunidades-de-Propietarios_BCP_Nota-de-Prensa_05122024.pdf) (2017 data).
-- **Albania:** by law, lifts belong to all the owners together, and paying the administration fee late adds 30% of it per month ([Law 55/2025](https://qeverisjavendore.gov.al/wp-content/uploads/2025/08/ligj-2025-07-03-55.pdf), articles 6 and 33).
+- **Serbia, 2024:** some residents refused to pay another €200 per flat for a lift repair, [according to one resident's post](https://biznis.kurir.rs/info-biz/9521131/upravnik-zgrade-u-srbiji-od-stanara-trazio-po-200-evra-za-popravku-lifta).
+- **Spain, 2017:** €1,601 million in unpaid community fees, [according to the property administrators' council](https://cgcafe.org/wp-content/uploads/2025/02/Badexcug-Comunidades-de-Propietarios_BCP_Nota-de-Prensa_05122024.pdf).
 
-**Who it's for first:** small groups that already hold stablecoins and share a bill, such as a remote team or a co-op. They have wallets and digital euros or dollars, so nothing else has to exist first. **Later:** neighbours like the ones above, once moving euros between a bank and Stellar is easy. Nobody uses it for real yet.
+**Who it's for first:** small groups that already hold stablecoins and share a bill, such as a remote team or a co-op. They have wallets and digital euros or dollars, so nothing else has to exist first. **Later:** neighbours like the ones above, once moving euros between a bank and Stellar is easy.
 
 ## All the transactions
 
@@ -54,7 +53,7 @@ Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`
 
 1. Someone starts a plan: what it costs, who gets paid, and by when. They can also give people time to join before anyone may settle it.
 2. Each person signs a **pledge**: *"up to €200, only if at least 5 people join, and only if Ana does."* The money stays in their account. Signing itself sends nothing and costs nothing.
-3. When a group's conditions all fit together, **anyone** can settle. One transaction charges everybody, pays the bill and splits it evenly, with nobody above their own limit. If one person can't pay, nobody does.
+3. Once the plan's start time has passed and a group's conditions fit together, **anyone** can settle. One transaction charges everybody, pays the bill and splits it evenly, with nobody above their own limit. If one person can't pay, nobody does.
 
 When more people join, nobody pays more and most pay less. In the demo Ana offers up to €250 and pays €162.50.
 
@@ -80,7 +79,7 @@ Finding *which* people can go ahead is a puzzle, because one person leaving can 
 
 ## What real neighbours would need
 
-This works on testnet today, but a real building couldn't use it yet.
+This works on testnet today. For a real building, this is what's there and what's missing:
 
 - **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset it's allowed to hold, so that part is a setting. I haven't tried it with EURC. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
 - **Their own wallet: started.** By default the site makes a test key in the browser. On a plan's page you can sign with [Freighter](https://www.freighter.app) instead: it approves each step (getting test euros, the pledge, and posting it), and the browser's test account pays the fees. I built this from Freighter's source and tested it against a stand-in, **not yet with the real extension**. Freighter's package has a newer replacement, `@stellar/varial-sdk`, which I haven't moved to. A wallet also shows a pledge as contract data, and real people would need it in plain words.
