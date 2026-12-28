@@ -1,0 +1,212 @@
+// Everything OnlyIf does on Stellar. Runs unchanged in the browser and in Node.
+import {
+  Address, Asset, BASE_FEE, Networks, Operation, TransactionBuilder,
+  authorizeEntry, authorizeInvocation, nativeToScVal, rpc, scValToNative, xdr,
+} from '@stellar/stellar-sdk';
+
+export const NETWORK = Networks.TESTNET;
+export const RPC_URL = 'https://soroban-testnet.stellar.org';
+export const XLM = Asset.native().contractId(NETWORK);
+const LEDGER_MS = 5000;
+/**
+ * The largest group measured to settle in one transaction (`npm run capacity`).
+ * The network allows 16 KB of events, and simulation does not check that.
+ */
+export const MAX_GROUP = 40;
+
+export const server = new rpc.Server(RPC_URL);
+
+const REASONS = {
+  1: 'These terms can’t work.',
+  2: 'There is no such plan.',
+  3: 'This plan is already settled.',
+  4: 'The deadline has passed.',
+  5: 'The pledges aren’t in order.',
+  6: 'The same person is in there twice.',
+  7: 'Someone wants more people to join first.',
+  8: 'Someone is waiting for a person who isn’t in yet.',
+  9: 'The caps don’t add up to the goal yet.',
+  10: 'Someone withdrew their pledge.',
+  11: 'The board is full.',
+};
+
+/** The network refused a call. `code` is the contract's own error, if it gave one. */
+export class Refused extends Error {
+  constructor(detail) {
+    const code = Number(/Error\(Contract, #(\d+)\)/.exec(detail)?.[1]) || null;
+    super(REASONS[code] ?? 'The network refused this.');
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+const u32 = (n) => nativeToScVal(n, { type: 'u32' });
+const u64 = (n) => nativeToScVal(BigInt(n), { type: 'u64' });
+const i128 = (n) => nativeToScVal(n, { type: 'i128' });
+const addr = (a) => new Address(a).toScVal();
+const people = (list) => xdr.ScVal.scvVec(list.map(addr));
+/** A contract struct: a map whose keys are symbols in alphabetical order. */
+const struct = (fields) => xdr.ScVal.scvMap(Object.keys(fields).sort().map((k) =>
+  new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(k), val: fields[k] })));
+
+// ---- pledges ---------------------------------------------------------------
+
+const call = (contract, name, args, inner = []) => new xdr.SorobanAuthorizedInvocation({
+  function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+    new xdr.InvokeContractArgs({ contractAddress: new Address(contract).toScAddress(), functionName: name, args }),
+  ),
+  subInvocations: inner,
+});
+
+/**
+ * Signs a pledge. The result is text that can go in a message, a QR code or on
+ * the plan's board. It allows exactly one thing: `settle` on this plan, under
+ * these terms, pulling at most `cap`. Signing sends nothing and costs nothing.
+ *
+ * `signer` is a Keypair or the SDK's signing callback (then give `who`).
+ */
+export async function signPledge({ contract, token, id, who, cap, minPeople = 1, needs = [], round = 0, signer, until }) {
+  who ??= signer.publicKey();
+  const entry = await authorizeInvocation({
+    signer,
+    publicKey: who,
+    networkPassphrase: NETWORK,
+    validUntilLedgerSeq: until,
+    invocation: call(contract, 'settle', [u64(id), i128(cap), u32(minPeople), people(needs), u32(round)], [
+      call(token, 'transfer', [addr(who), addr(contract), i128(cap)]),
+    ]),
+  });
+  return entry.toXdr('base64');
+}
+
+/** Reads the terms back out of a signed pledge, so nothing has to be taken on trust. */
+export function readPledge(slip) {
+  const entry = xdr.SorobanAuthorizationEntry.fromXdr(slip, 'base64');
+  const cred = entry.credentials.value;
+  const { contractAddress, functionName, args } = entry.rootInvocation.function.value;
+  const [id, cap, minPeople, needs, round] = args.map(scValToNative);
+  return {
+    slip, entry,
+    who: Address.fromScAddress(cred.address).toString(),
+    until: cred.signatureExpirationLedger,
+    contract: Address.fromScAddress(contractAddress).toString(),
+    action: functionName.toString(),
+    id, cap, minPeople, needs, round,
+  };
+}
+
+// ---- calls -----------------------------------------------------------------
+
+/** Runs a read-only contract function. */
+export async function read(contract, name, args, source) {
+  const tx = build(source, invoke(contract, name, args));
+  return scValToNative((await simulate(tx)).result.retval);
+}
+
+const invoke = (contract, fn, args, auth = []) => Operation.invokeContractFunction({ contract, function: fn, args, auth });
+
+const build = (account, op) => new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK })
+  .addOperation(op).setTimeout(60).build();
+
+const RPC_BUSY = -32004;
+
+async function simulate(tx, tries = 4) {
+  let sim;
+  try {
+    sim = await server.simulateTransaction(tx);
+  } catch (e) {
+    if (e.code !== RPC_BUSY || !tries) throw e;
+    await new Promise((r) => setTimeout(r, 500 + Math.random() * 1000));
+    return simulate(tx, tries - 1);
+  }
+  if (rpc.Api.isSimulationError(sim)) throw new Refused(sim.error);
+  return sim;
+}
+
+/**
+ * Builds a contract call, checks it against the current ledger and signs it for
+ * `payer`, who pays the fee. `signers` approve their own part of it; `auth`
+ * holds approvals signed earlier, such as pledges. A call that would fail now
+ * is refused here, before it costs anything.
+ */
+export async function prepare({ contract, name, args, payer, signers = [], auth }) {
+  const attempt = async (list) => {
+    const tx = build(await server.getAccount(payer.publicKey()), invoke(contract, name, args, list));
+    return { tx, sim: await simulate(tx) };
+  };
+  let { tx, sim } = await attempt(auth);
+  if (!auth && sim.result.auth.length) {
+    const until = sim.latestLedger + 60;
+    const signed = sim.result.auth.map((entry) => {
+      if (entry.credentials.type === 'sorobanCredentialsSourceAccount') return entry;
+      const who = Address.fromScAddress(entry.credentials.value.address).toString();
+      const key = signers.find((s) => s.publicKey() === who);
+      if (!key) throw new Error(`${who} has to approve this too.`);
+      return authorizeEntry(entry, key, until, NETWORK);
+    });
+    ({ tx, sim } = await attempt(await Promise.all(signed)));
+  }
+  const ready = rpc.assembleTransaction(tx, sim).build();
+  ready.sign(payer);
+  return ready;
+}
+
+/** Sends a prepared call and waits until it is final. */
+export async function submit(tx) {
+  const sent = await server.sendTransaction(tx);
+  if (sent.status !== 'PENDING') throw new Refused(`${sent.status} ${JSON.stringify(sent.errorResult ?? '')}`);
+  const done = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 750 });
+  if (done.status !== 'SUCCESS') throw Object.assign(new Refused(done.status), { hash: sent.hash });
+  return { hash: sent.hash, ledger: done.ledger, value: done.returnValue ? scValToNative(done.returnValue) : null };
+}
+
+export const send = async (call) => submit(await prepare(call));
+
+// ---- the contract ----------------------------------------------------------
+
+export function openPlan({ contract, token = XLM, title, organiser, payee, goal, deadline, payer = organiser }) {
+  const plan = struct({
+    title: nativeToScVal(title, { type: 'string' }),
+    organiser: addr(organiser.publicKey()),
+    payee: addr(payee),
+    token: addr(token),
+    goal: i128(goal),
+    deadline: u64(deadline),
+  });
+  return send({ contract, name: 'open', args: [plan], payer, signers: [organiser] });
+}
+
+/** The call that settles a plan with these signed pledges, in any order. */
+export function settlement({ contract, id, slips, payer }) {
+  const list = slips.map((s) => (typeof s === 'string' ? readPledge(s) : s))
+    .sort((a, b) => (a.cap < b.cap ? -1 : a.cap > b.cap ? 1 : 0));
+  const pledges = xdr.ScVal.scvVec(list.map((p) => struct({
+    who: addr(p.who), cap: i128(p.cap), min_people: u32(p.minPeople), needs: people(p.needs), round: u32(p.round),
+  })));
+  return { contract, name: 'settle', args: [u64(id), pledges], payer, auth: list.map((p) => p.entry) };
+}
+
+export const settle = (group) => send(settlement(group));
+
+export const withdraw = ({ contract, id, signer, payer = signer }) =>
+  send({ contract, name: 'withdraw', args: [u64(id), addr(signer.publicKey())], payer, signers: [signer] });
+
+export const post = ({ contract, id, slip, signer, payer = signer }) => send({
+  contract, name: 'post', payer, signers: [signer],
+  args: [u64(id), addr(signer.publicKey()), xdr.ScVal.scvBytes(Uint8Array.from(atob(slip), (c) => c.charCodeAt(0)))],
+});
+
+export const getPlan = (contract, id, source) => read(contract, 'plan', [u64(id)], source);
+export const getRound = (contract, id, who, source) => read(contract, 'round', [u64(id), addr(who)], source);
+export const getSettled = (contract, id, source) => read(contract, 'settled', [u64(id)], source);
+export async function getBoard(contract, id, source) {
+  const slips = await read(contract, 'board', [u64(id)], source);
+  return slips.map((bytes) => btoa(String.fromCharCode(...bytes)));
+}
+export const getMoney = (token, who, source) => read(token, 'balance', [addr(who)], source);
+
+/** The ledger a pledge should expire at so that it lasts until `deadline`. */
+export async function ledgerAt(deadline) {
+  const { sequence } = await server.getLatestLedger();
+  return sequence + Math.ceil((deadline * 1000 - Date.now()) / LEDGER_MS) + 12;
+}
