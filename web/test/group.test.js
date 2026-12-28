@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findGroup, split, unlock } from '../src/group.js';
+import { costsMore, findGroup, split, unlock } from '../src/group.js';
 
 const p = (who, cap, minPeople = 1, needs = []) => ({ who, cap: BigInt(cap), minPeople, needs });
 const names = (r) => r.group.map((x) => x.who).sort().join('');
@@ -114,4 +114,21 @@ test('says what would make it work, and the answer is always right', () => {
     checked++;
   }
   assert.ok(checked > 500, `only ${checked} cases`);
+});
+
+test('a group where everyone is named by someone is still cut down', () => {
+  const honest = Array.from({ length: 20 }, (_, i) => p(`honest ${i}`, 100));
+  // Eleven accounts that name each other in a ring, and all of the honest ones.
+  const ring = Array.from({ length: 11 }, (_, i) => p(`ring ${i}`, 100, 1, [`ring ${(i + 1) % 11}`, `honest ${(2 * i) % 20}`, `honest ${(2 * i + 1) % 20}`]));
+  const r = findGroup(1000n, [...honest, ...ring], 30);
+  assert.equal(r.tooMany, false);
+  assert.equal(r.group.length, 20);
+});
+
+test('notices when anyone would pay more than they were shown', () => {
+  const [ana, ben, cleo] = [p('ana', 60), p('ben', 60), p('cleo', 60)];
+  const shown = findGroup(90n, [ana, ben, cleo]);
+  assert.equal(costsMore(shown, findGroup(90n, [ana, ben])), true);
+  assert.equal(costsMore(shown, shown), false);
+  assert.equal(costsMore(findGroup(90n, [ana, ben]), shown), false, 'someone joining only makes it cheaper');
 });

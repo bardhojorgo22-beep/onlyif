@@ -39,16 +39,25 @@ export function findGroup(goal, pledges, limit = Infinity) {
   const all = largestGroup(goal, pledges);
   let best = all;
   // Too many for one transaction: leave out whoever adds least, unless somebody
-  // else depends on them, until it fits or stops working.
+  // else depends on them, until it fits or stops working. If everybody is named by
+  // someone, leave out the person who takes the fewest others with them.
   while (best.ready && best.group.length > limit) {
-    const named = new Set(best.group.flatMap((p) => p.needs));
-    const extra = best.group.find((p) => !named.has(p.who));
-    if (!extra) break;
-    best = largestGroup(goal, best.group.filter((p) => p !== extra));
+    const { group } = best;
+    const named = new Set(group.flatMap((p) => p.needs));
+    const without = (extra) => largestGroup(goal, group.filter((p) => p !== extra));
+    const free = group.find((p) => !named.has(p.who));
+    best = free ? without(free)
+      : group.map(without).filter((g) => g.ready).reduce((a, b) => (b.group.length > a.group.length ? b : a), { ready: false, group: [] });
   }
   if (best === all) return { ...all, extra: 0, tooMany: all.ready && all.group.length > limit };
   if (!best.ready || best.group.length > limit) return { ...all, extra: 0, tooMany: true };
   return { ...best, out: all.out, extra: all.group.length - best.group.length, tooMany: false };
+}
+
+/** Whether anyone would pay more in `after` than they were shown in `before`. */
+export function costsMore(before, after) {
+  const shown = new Map(before.group.map((p, i) => [p.who, before.shares[i]]));
+  return after.group.some((p, i) => shown.has(p.who) && after.shares[i] > shown.get(p.who));
 }
 
 function largestGroup(goal, pledges) {

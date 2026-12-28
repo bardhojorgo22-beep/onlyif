@@ -57,7 +57,8 @@ export function newPlan() {
       settleFrom: { now: 0, '2min': now + 120, half: now + length / 2 }[from.value],
       deadline: now + length,
     });
-    location.hash = `#/plan/${opened.id}`;
+    // Someone who has gone elsewhere in the meantime stays where they are.
+    if (form.isConnected) location.hash = `#/plan/${opened.id}`;
   });
   return { el: h('div', { class: 'page' },
     h('h1', {}, 'Start a plan'),

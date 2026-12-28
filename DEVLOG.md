@@ -290,3 +290,30 @@ fails, the button starts over. One run each, at phone size, from pressing the bu
 | After, pressing after 15 seconds | 1.9 s |
 | After, pressing at once | 16.7 s |
 | After, offline during the early setup, then back | 20.3 s |
+
+## 28 Dec, night: a second attack on the website
+
+Another AI reviewer attacked the changed website, working in its own copy. It found no
+way to charge anyone more than they signed for. It did find these, now fixed:
+
+- **A condition could vanish.** If Ben ticked "only if Ana is in" and Ana was replacing
+  her pledge at that moment, her box went away and came back without its tick. Ben then
+  signed without his condition. A condition someone chose now stays until they remove it.
+- **The last press could charge more than the page showed.** Cleo had spent her money,
+  the page still said €30 each, and Ben and Ana paid €45. That was within what they
+  signed, but nobody had seen it. Now nobody is charged until someone presses again.
+- **A replacement that failed halfway still said "You're in".**
+- **Switching accounts while a wallet was asking** put the pledge under the wrong account.
+- **A wallet user couldn't withdraw from a new browser**, because the browser's own
+  account, which pays the fee, was still empty.
+- One request that never got an answer stopped the page from updating. Requests now give
+  up after 15 seconds.
+- With a device clock two minutes slow, nothing could be sent. Transactions now use the
+  ledger's clock.
+- One passing refusal could put the wrong person out. Accounts whose owner gave up their
+  key are now found before anyone settles.
+- A group of more than 30 where everyone is named by someone was called too large, even
+  if a smaller group would have worked.
+
+I replayed the first five and the slow clock in a browser, with a pretend wallet for the
+two about wallets. `npm run browser` has a fifth check now, for the shares and the clock.

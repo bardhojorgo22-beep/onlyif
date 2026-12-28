@@ -1,7 +1,7 @@
 // Throwaway testnet accounts. The money in them is test money from Friendbot.
-import { Address, Keypair, Operation, TransactionBuilder, xdr } from '@stellar/stellar-sdk';
+import { Address, Keypair, Operation, xdr } from '@stellar/stellar-sdk';
 import { EURO_TAP } from './config.js';
-import { NETWORK, send, server, submit } from './onlyif.js';
+import { newTransaction, send, server, setClock, submit } from './onlyif.js';
 
 /** Gives an account 10,000 test XLM, creating it if needed. */
 export async function fund(key) {
@@ -16,7 +16,8 @@ export async function fund(key) {
 /** Makes `n` accounts holding `amount` XLM each, paid for by `from`. */
 export async function crowd(from, n, amount) {
   const keys = Array.from({ length: n }, () => Keypair.random());
-  const tx = new TransactionBuilder(await server.getAccount(from.publicKey()), { fee: '1000', networkPassphrase: NETWORK }).setTimeout(60);
+  const [account] = await Promise.all([server.getAccount(from.publicKey()), setClock()]);
+  const tx = newTransaction(account, '1000');
   keys.forEach((k) => tx.addOperation(Operation.createAccount({ destination: k.publicKey(), startingBalance: amount })));
   const ready = tx.build();
   ready.sign(from);

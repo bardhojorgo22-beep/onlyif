@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import * as playwright from 'playwright';
 import { Keypair } from '@stellar/stellar-sdk';
 import { preview } from 'vite';
-import { CONTRACT as contract } from '../src/config.js';
-import { getBoard, readPledge, settle } from '../src/onlyif.js';
+import { CONTRACT as contract, EURO as token } from '../src/config.js';
+import { getBoard, getMoney, readPledge, settle, transfer } from '../src/onlyif.js';
 
 const SLOW = { timeout: 90_000 };
 const SIZES = { phone: { width: 320, height: 640 }, computer: { width: 1440, height: 900 } };
@@ -16,8 +16,9 @@ const own = process.env.BASE ? null : await preview({ preview: { port: 4395 } })
 const base = process.env.BASE ?? 'http://localhost:4395';
 
 /** Opens a page that fails the test on any script error. */
-async function visit(browser, size, path = '/') {
+async function visit(browser, size, path = '/', clock = 0) {
   const context = await browser.newContext({ viewport: SIZES[size] });
+  if (clock) await context.addInitScript((off) => { const real = Date.now; Date.now = () => real() + off; }, clock);
   const page = await context.newPage();
   page.errors = [];
   browser.pages.push(page);
@@ -49,6 +50,8 @@ async function guidedDemo(browser, size) {
   assert.ok(sideways <= 0, `scrolls sideways by ${sideways}px`);
   assert.deepEqual(page.errors, []);
 }
+
+const keyOf = async (page) => Keypair.fromSecret(await page.evaluate(() => localStorage.getItem('onlyif-key')));
 
 async function startPlan(browser, goal) {
   const ana = await visit(browser, 'computer', '/#/new');
@@ -89,7 +92,10 @@ async function planWithTwoPeople(browser) {
     await ana.waitForTimeout(200);
   }
   assert.equal(await button.textContent(), 'Replace my pledge');
+  // Ana was off the board for a moment. Ben's condition about her has to survive that.
+  assert.ok(await ben.getByLabel('Ana', { exact: true }).isChecked());
   await sign(ben, 'Ben', '50', '1');
+  await sees(ben, 'You said up to €50, only if Ana is in.');
   await press(ben, 'Charge everyone now');
   await sees(ben, 'Paid, all at once');
   await sees(ana, 'Paid, all at once');
@@ -111,9 +117,28 @@ async function removedPledge(browser) {
   await sees(ben, 'You signed before, and that still counts.');
   await sign(ben, 'Ben', '50', '1');
   await sees(ben, 'up to €50');
-  const organiser = Keypair.fromSecret(await ana.evaluate(() => localStorage.getItem('onlyif-key')));
+  const organiser = await keyOf(ana);
   await assert.rejects(settle({ contract, id, slips: [copy], payer: organiser }), { code: 110 });
   assert.deepEqual([...ana.errors, ...ben.errors], []);
+}
+
+/**
+ * Cleo's money is gone just before Ben presses the button. He and Ana could cover
+ * for her, but they have to see that first. Cleo's clock is two minutes slow.
+ */
+async function sharesGoUp(browser) {
+  const [ana, ben] = await startPlan(browser, '90');
+  const cleo = await visit(browser, 'phone', `/${new URL(ana.url()).hash}`, -120_000);
+  await Promise.all([sign(ana, 'Ana', '60', '1'), sign(ben, 'Ben', '50', '1'), sign(cleo, 'Cleo', '40', '1')]);
+  await sees(ben, 'Each pays €30.');
+  const from = await keyOf(cleo);
+  await transfer({ token, from, to: (await keyOf(ana)).publicKey(), amount: await getMoney(token, from.publicKey()) });
+  await press(ben, 'Charge everyone now');
+  await sees(ben, 'Nobody was charged.');
+  await sees(ben, 'Each pays €45.');
+  await press(ben, 'Charge everyone now');
+  await sees(ben, 'Paid, all at once');
+  assert.deepEqual([...ana.errors, ...ben.errors, ...cleo.errors], []);
 }
 
 let failed = 0;
@@ -140,6 +165,7 @@ for (const engine of engines) {
     check(browser.pages, `${engine}: guided demo and three cheats, 1440 px wide`, () => guidedDemo(browser, 'computer')),
     check(browser.pages, `${engine}: two people share a plan`, () => planWithTwoPeople(browser)),
     check(browser.pages, `${engine}: a removed pledge can't be used after signing again`, () => removedPledge(browser)),
+    check(browser.pages, `${engine}: nobody pays more than they were shown`, () => sharesGoUp(browser)),
   ]);
   await browser.close();
 }
