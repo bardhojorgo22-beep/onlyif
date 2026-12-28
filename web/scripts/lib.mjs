@@ -1,13 +1,14 @@
 // Helpers for the scripts: throwaway testnet accounts and deploying.
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { Address, Keypair, Operation, TransactionBuilder, hash } from '@stellar/stellar-sdk';
-import { NETWORK, server, submit } from '../src/onlyif.js';
+import { Address, Asset, Keypair, Operation, TransactionBuilder, hash } from '@stellar/stellar-sdk';
+import { NETWORK, send, server, submit } from '../src/onlyif.js';
 import { fund } from '../src/accounts.js';
 
-export { crowd, pay } from '../src/accounts.js';
+export { crowd, giveEuros } from '../src/accounts.js';
 
-export const xlm = (n) => BigInt(Math.round(n * 1e7));
+/** Stellar amounts have seven decimals. */
+export const units = (n) => BigInt(Math.round(n * 1e7));
 export const show = (n) => (Number(n) / 1e7).toFixed(7).replace(/\.?0+$/, '');
 export const link = (h) => `https://stellar.expert/explorer/testnet/tx/${h}`;
 
@@ -22,12 +23,24 @@ async function run(payer, op) {
   return submit(ready);
 }
 
-/** Uploads the compiled contract and creates a new copy of it. */
-export async function deploy(payer) {
-  const wasm = await readFile(new URL('../wasm/onlyif.wasm', import.meta.url));
+/** Uploads a compiled contract and creates a new copy of it. */
+export async function deploy(payer, name = 'onlyif', args = []) {
+  const wasm = await readFile(new URL(`../wasm/${name}.wasm`, import.meta.url));
   const upload = await run(payer, Operation.uploadContractWasm({ wasm }));
   const create = await run(payer, Operation.createCustomContract({
-    wasmHash: hash(wasm), address: new Address(payer.publicKey()), salt: randomBytes(32),
+    wasmHash: hash(wasm), address: new Address(payer.publicKey()), salt: randomBytes(32), constructorArgs: args,
   }));
   return { contract: create.value, upload: upload.hash, create: create.hash };
+}
+
+/**
+ * Makes a test euro: an ordinary Stellar asset whose only source is the tap
+ * contract. The issuer's key is thrown away afterwards.
+ */
+export async function deployEuro(issuer) {
+  const asset = new Asset('TESTEUR', issuer.publicKey());
+  const { value: token } = await run(issuer, Operation.createStellarAssetContract({ asset }));
+  const tap = await deploy(issuer, 'testmoney', [new Address(token).toScVal()]);
+  await send({ contract: token, name: 'set_admin', args: [new Address(tap.contract).toScVal()], payer: issuer });
+  return { token, tap: tap.contract };
 }

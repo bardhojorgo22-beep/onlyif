@@ -1,6 +1,7 @@
 // Throwaway testnet accounts. The money in them is test money from Friendbot.
-import { Asset, Keypair, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
-import { NETWORK, server, submit } from './onlyif.js';
+import { Address, Keypair, Operation, TransactionBuilder, xdr } from '@stellar/stellar-sdk';
+import { EURO_TAP } from './config.js';
+import { NETWORK, send, server, submit } from './onlyif.js';
 
 /** Gives an account 10,000 test XLM, creating it if needed. */
 export async function fund(key) {
@@ -15,19 +16,16 @@ export async function fund(key) {
 /** Makes `n` accounts holding `amount` XLM each, paid for by `from`. */
 export async function crowd(from, n, amount) {
   const keys = Array.from({ length: n }, () => Keypair.random());
-  const sent = await classic(from, keys.map((k) =>
-    Operation.createAccount({ destination: k.publicKey(), startingBalance: amount })));
-  return { keys, hash: sent.hash };
-}
-
-/** An ordinary payment, outside the contract. */
-export const pay = (from, to, amount) =>
-  classic(from, [Operation.payment({ destination: to, asset: Asset.native(), amount })]);
-
-async function classic(from, ops) {
   const tx = new TransactionBuilder(await server.getAccount(from.publicKey()), { fee: '1000', networkPassphrase: NETWORK }).setTimeout(60);
-  ops.forEach((op) => tx.addOperation(op));
+  keys.forEach((k) => tx.addOperation(Operation.createAccount({ destination: k.publicKey(), startingBalance: amount })));
   const ready = tx.build();
   ready.sign(from);
-  return submit(ready);
+  await submit(ready);
+  return keys;
 }
+
+/** Tops accounts up to 1,000 test euros. The first one pays the fee. */
+export const giveEuros = (keys) => send({
+  contract: EURO_TAP, name: 'fill', payer: keys[0], signers: keys,
+  args: [xdr.ScVal.scvVec(keys.map((k) => new Address(k.publicKey()).toScVal()))],
+});

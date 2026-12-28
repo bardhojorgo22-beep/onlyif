@@ -9,10 +9,11 @@ export const RPC_URL = 'https://soroban-testnet.stellar.org';
 export const XLM = Asset.native().contractId(NETWORK);
 const LEDGER_MS = 5000;
 /**
- * The largest group measured to settle in one transaction (`npm run capacity`).
- * The network allows 16 KB of events, and simulation does not check that.
+ * The largest group the site will settle. The network allows 16 KB of events in
+ * one transaction, and simulation doesn't check it. 31 people paying in test
+ * euros fit and 32 didn't (`npm run capacity`).
  */
-export const MAX_GROUP = 40;
+export const MAX_GROUP = 30;
 
 export const server = new rpc.Server(RPC_URL);
 
@@ -31,6 +32,7 @@ const REASONS = {
   112: 'This exact plan exists already.',
   // The token's own refusal.
   10: 'Someone doesn’t have the money any more.',
+  13: 'That account can’t receive this currency yet.',
 };
 
 /** The network refused a call. `code` is the contract's own error, if it gave one. */
@@ -195,7 +197,7 @@ export const send = async (call) => submit(await prepare(call));
 // ---- the contract ----------------------------------------------------------
 
 /** Starts a plan. Its `id` is the hash of its terms, as hex. */
-export async function openPlan({ contract, token = XLM, title, organiser, payee, goal, deadline, payer = organiser }) {
+export async function openPlan({ contract, token, title, organiser, payee, goal, deadline, payer = organiser }) {
   const plan = struct({
     title: nativeToScVal(title, { type: 'string' }),
     organiser: addr(organiser.publicKey()),
@@ -228,6 +230,10 @@ export const post = ({ contract, id, text, signer, payer = signer }) => send({
   contract, name: 'post', payer, signers: [signer],
   args: [bytes(id), addr(signer.publicKey()), xdr.ScVal.scvBytes(new TextEncoder().encode(text))],
 });
+
+/** Moves money outside the plan, straight between two accounts. */
+export const transfer = ({ token, from, to, amount }) =>
+  send({ contract: token, name: 'transfer', args: [addr(from.publicKey()), addr(to), i128(amount)], payer: from });
 
 export const getPlan = (contract, id) => read(contract, 'plan', [bytes(id)]);
 export const getRound = (contract, id, who) => read(contract, 'round', [bytes(id), addr(who)]);

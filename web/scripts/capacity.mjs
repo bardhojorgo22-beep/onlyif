@@ -1,15 +1,18 @@
 // How many people fit in one settlement? Shows what it costs as the group grows,
 // then settles the biggest group the network accepts.   Run: npm run capacity
-import { accounts, crowd, deploy, link, xlm } from './lib.mjs';
+import { accounts, crowd, deploy, giveEuros, link, units } from './lib.mjs';
+import { EURO as token } from '../src/config.js';
 import * as onlyif from '../src/onlyif.js';
 
 const [organiser, payee] = await accounts(2);
 const contract = process.argv[2] ?? (await deploy(organiser)).contract;
-const { keys: all } = await crowd(organiser, 100, '20');
+const all = await crowd(organiser, 50, '20');
+const batches = Array.from({ length: 5 }, (_, i) => all.slice(i * 10, i * 10 + 10));
+await Promise.all([...batches, [payee]].map(giveEuros));
 const deadline = Math.floor(Date.now() / 1000) + 1800;
 const until = await onlyif.ledgerAt(deadline);
-const { id } = await onlyif.openPlan({ contract, title: 'How many fit', organiser, payee: payee.publicKey(), goal: xlm(10), deadline });
-const slips = await Promise.all(all.map((signer) => onlyif.signPledge({ contract, token: onlyif.XLM, id, cap: xlm(12), signer, until })));
+const { id } = await onlyif.openPlan({ contract, token, title: 'How many fit', organiser, payee: payee.publicKey(), goal: units(10), deadline });
+const slips = await Promise.all(all.map((signer) => onlyif.signPledge({ contract, token, id, cap: units(12), signer, until })));
 
 const attempt = async (n) => {
   try {
@@ -18,12 +21,12 @@ const attempt = async (n) => {
     return { n, tx, note: `${data.instructions} instructions, ${data.footprint.readWrite.length} entries written, ${tx.toXdr().length * 3 / 4 | 0} bytes, fee ${Number(tx.fee) / 1e7} XLM` };
   } catch (e) { return { n, note: (e.detail ?? e.message).split('\n')[0].slice(0, 160) }; }
 };
-for (const n of [10, 25, 50, 75]) {
+for (const n of [10, 20, 30, 40, 50]) {
   const r = await attempt(n);
   console.log(String(n).padStart(4), r.tx ? 'fits   ' : 'refused', r.note);
 }
 // Simulation doesn't apply every network limit, so the top end is really sent.
-for (const n of [46, 44, 43, 42, 41, 40, 38, 36]) {
+for (const n of [40, 36, 34, 33, 32, 31, 30, 28, 26]) {
   const r = await attempt(n);
   try {
     if (!r.tx) throw new Error(r.note);
