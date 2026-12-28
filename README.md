@@ -20,6 +20,23 @@ It's the same for a shared boiler, a minimum order from a supplier, a pitch that
 
 **Who it's for:** anyone who has to get a small group to pay for one thing together, starting with the person who looks after an apartment building.
 
+## See it for yourself
+
+Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`](https://stellar.expert/explorer/testnet/contract/CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR)
+
+| What | Transaction |
+| --- | --- |
+| Four separate signatures, one settlement | [c5e238b4…](https://stellar.expert/explorer/testnet/tx/c5e238b4b352ac36533ef564f4176a2d6819b2ddea9ff02fde7fe23a9685348f) |
+| One person spent their money after signing: it failed and nobody was charged | [0417ca4c…](https://stellar.expert/explorer/testnet/tx/0417ca4c82cff15607f7aba7e39b9587e3f8441272bc2f301904549370c458e7) |
+| Someone tried to settle before the plan's start time: refused | [4f7b4d3d…](https://stellar.expert/explorer/testnet/tx/4f7b4d3dd55f018e4d242986f25dc4f19d162981dd4df53bdcc2db70b4486adc) |
+| A pledge withdrawn, which makes the old signature useless | [306511a6…](https://stellar.expert/explorer/testnet/tx/306511a6ebca3419ff7a6848a4cc64546b98967634f3820eeefbfc1af958b37b) |
+| The organiser cleared 99 junk entries off a full board | [3d416f64…](https://stellar.expert/explorer/testnet/tx/3d416f6425794990c6f612e8c45200781f31e0599df1ef4686c3b5d9866c7139) |
+| 31 people settled at once, for a fee of 0.033 XLM | [8ae7619e…](https://stellar.expert/explorer/testnet/tx/8ae7619eaa887a547078eab441529a9855ba26b843612e063db97975d50a61af) |
+
+`npm run prove` makes the first four again with new accounts, and `npm run board` the fifth. The money is a test euro: an ordinary Stellar asset that a [small contract](testmoney/src/lib.rs) gives to anyone who asks.
+
+![All six conditions hold, so everyone has paid at once and the lift is up](docs/settled.png)
+
 ## How it works
 
 1. Someone starts a plan: what it costs, who gets paid, and by when. They can also give people time to join before anyone may settle it.
@@ -47,21 +64,6 @@ Other chains can get close. Ethereum has signed one-off transfers for some token
 | `remove` | Lets the organiser, and nobody else, take entries off the board. |
 
 Finding *which* people can go ahead is a puzzle, because one person leaving can knock out others. [`web/src/group.js`](web/src/group.js) starts with everyone and removes whoever's conditions fail, until nothing changes. A bigger group never breaks a condition, so there is exactly one largest group. A test compares the answer with every possible group in 3,000 random cases.
-
-## See it for yourself
-
-Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`](https://stellar.expert/explorer/testnet/contract/CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR)
-
-| What | Transaction |
-| --- | --- |
-| Four separate signatures, one settlement | [c5e238b4…](https://stellar.expert/explorer/testnet/tx/c5e238b4b352ac36533ef564f4176a2d6819b2ddea9ff02fde7fe23a9685348f) |
-| One person spent their money after signing: it failed and nobody was charged | [0417ca4c…](https://stellar.expert/explorer/testnet/tx/0417ca4c82cff15607f7aba7e39b9587e3f8441272bc2f301904549370c458e7) |
-| Someone tried to settle before the plan's start time: refused | [4f7b4d3d…](https://stellar.expert/explorer/testnet/tx/4f7b4d3dd55f018e4d242986f25dc4f19d162981dd4df53bdcc2db70b4486adc) |
-| A pledge withdrawn, which makes the old signature useless | [306511a6…](https://stellar.expert/explorer/testnet/tx/306511a6ebca3419ff7a6848a4cc64546b98967634f3820eeefbfc1af958b37b) |
-| The organiser cleared 99 junk entries off a full board | [3d416f64…](https://stellar.expert/explorer/testnet/tx/3d416f6425794990c6f612e8c45200781f31e0599df1ef4686c3b5d9866c7139) |
-| 31 people settled at once, for a fee of 0.033 XLM | [8ae7619e…](https://stellar.expert/explorer/testnet/tx/8ae7619eaa887a547078eab441529a9855ba26b843612e063db97975d50a61af) |
-
-`npm run prove` makes the first four again with new accounts, and `npm run board` the fifth. The money is a test euro: an ordinary Stellar asset that a [small contract](testmoney/src/lib.rs) gives to anyone who asks.
 
 ## What real neighbours would need
 

@@ -275,3 +275,18 @@ The browser test also timed out on the desktop size, twice. It turned out to be 
 bug: buttons moved up 2 pixels under the mouse. With the mouse on a button's bottom
 edge, the button moved away, fell back, and shook without end. Buttons don't move any
 more.
+
+## 28 Dec, late: a shorter first wait
+
+The demo makes its test accounts and opens a plan on testnet, which takes about 15
+seconds. That now starts when the page opens, while people are still reading. If it
+fails, the button starts over. One run each, at phone size, from pressing the button to
+"Five have signed":
+
+| | Wait |
+| --- | --- |
+| Before, pressing after 8 seconds of reading | 13.1 s |
+| After, pressing after 8 seconds | 8.5 s |
+| After, pressing after 15 seconds | 1.9 s |
+| After, pressing at once | 16.7 s |
+| After, offline during the early setup, then back | 20.3 s |
