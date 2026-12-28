@@ -210,8 +210,13 @@ export async function prepare({ contract, name, args, payer, signers = [], auth,
 export async function submit(tx) {
   const id = toHex(tx.hash());
   // If the connection drops here, it may have arrived anyway. Polling will tell.
-  const sent = await server.sendTransaction(tx).catch(() => null);
-  if (sent && sent.status !== 'PENDING') throw new Refused(`${sent.status} ${JSON.stringify(sent.errorResult ?? '')}`);
+  let sent;
+  for (let tries = 0; tries < 5; tries++) {
+    sent = await server.sendTransaction(tx).catch(() => null);
+    if (sent?.status !== 'TRY_AGAIN_LATER') break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  if (sent && !['PENDING', 'DUPLICATE'].includes(sent.status)) throw new Refused(`${sent.status} ${JSON.stringify(sent.errorResult ?? '')}`);
   const done = await poll(id);
   if (done.status !== 'SUCCESS') throw Object.assign(new Refused(done.status), { hash: id });
   return { hash: id, ledger: done.ledger, value: done.returnValue ? scValToNative(done.returnValue) : null };

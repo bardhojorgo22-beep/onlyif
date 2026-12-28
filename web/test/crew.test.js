@@ -71,6 +71,15 @@ test('a dropped connection is never reported as a refusal', async (t) => {
   assert.equal((await soon(submit(tx))).ledger, 7, 'it had arrived after all');
   answers = [new Error('offline')];
   await assert.rejects(soon(submit(tx)), (e) => e.unknown && !(e instanceof Refused));
+
+  // A busy server isn't a refusal either, and nor is one that already has it.
+  const replies = ['TRY_AGAIN_LATER', 'DUPLICATE'];
+  t.mock.method(server, 'sendTransaction', async () => ({ status: replies.shift() }));
+  answers = [{ status: 'SUCCESS', ledger: 8 }];
+  assert.equal((await soon(submit(tx))).ledger, 8);
+  t.mock.method(server, 'sendTransaction', async () => ({ status: 'ERROR' }));
+  await assert.rejects(soon(submit(tx)), Refused);
+  t.mock.method(server, 'sendTransaction', async () => null);
   answers = [{ status: 'NOT_FOUND' }];
   await assert.rejects(soon(submit(tx)), /didn’t take it in time/);
 });

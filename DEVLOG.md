@@ -243,3 +243,9 @@ focused field on top: cap
 offline before: Can’t reach Stellar’s test network. Check your connection and try again.
 cut while settling: recovered by itself
 ```
+
+One run of `npm run prove` then failed on "sent anyway, it fails on the ledger". My
+log had cut off the reason. The next full run passed, and so did 12 repeats of that
+step, so I don't know the cause. While looking, I found that the site treated the
+answers "try again later" and "already have it" from Stellar's servers as refusals.
+Both are handled now, with a test.
