@@ -4,7 +4,10 @@
 // arguments (default: chromium firefox webkit).
 import assert from 'node:assert/strict';
 import * as playwright from 'playwright';
+import { Keypair } from '@stellar/stellar-sdk';
 import { preview } from 'vite';
+import { CONTRACT as contract } from '../src/config.js';
+import { getBoard, readPledge, settle } from '../src/onlyif.js';
 
 const SLOW = { timeout: 90_000 };
 const SIZES = { phone: { width: 320, height: 640 }, computer: { width: 1440, height: 900 } };
@@ -46,22 +49,28 @@ async function guidedDemo(browser, size) {
   assert.deepEqual(page.errors, []);
 }
 
-async function planWithTwoPeople(browser) {
+async function startPlan(browser, goal) {
   const ana = await visit(browser, 'computer', '/#/new');
   await ana.fill('#title', 'Football pitch');
-  await ana.fill('#goal', '90');
+  await ana.fill('#goal', goal);
   await ana.selectOption('#from', 'now');
   await press(ana, 'Start the plan');
   await sees(ana, 'Be the first to sign');
-  const ben = await visit(browser, 'phone', new URL(ana.url()).hash.replace(/^/, '/'));
-  const sign = async (page, name, cap, min) => {
-    await page.fill('#name', name);
-    await page.fill('#cap', cap);
-    await page.fill('#min', min);
-    await press(page, 'Sign my pledge');
-    await sees(page, 'You’re in');
-  };
+  const ben = await visit(browser, 'phone', `/${new URL(ana.url()).hash}`);
   await sees(ben, 'Be the first to sign');
+  return [ana, ben];
+}
+
+async function sign(page, name, cap, min) {
+  await page.fill('#name', name);
+  await page.fill('#cap', cap);
+  await page.fill('#min', min);
+  await press(page, 'Sign my pledge');
+  await sees(page, 'You’re in');
+}
+
+async function planWithTwoPeople(browser) {
+  const [ana, ben] = await startPlan(browser, '90');
   await sign(ana, 'Ana', '60', '2');
   await sees(ben, 'Ana wants 2 people');
   await sign(ben, 'Ben', '50', '1');
@@ -69,6 +78,25 @@ async function planWithTwoPeople(browser) {
   await sees(ben, 'Paid, all at once');
   await sees(ana, 'Paid, all at once');
   assert.match(await ana.locator('table').innerText(), /€45[\s\S]*€45/);
+  assert.deepEqual([...ana.errors, ...ben.errors], []);
+}
+
+/**
+ * Taking a pledge off the board doesn't cancel it. If its owner signs again, for
+ * less, a copy of the first one must be worthless.
+ */
+async function removedPledge(browser) {
+  const [ana, ben] = await startPlan(browser, '150');
+  await sign(ben, 'Ben', '200', '1');
+  const id = new URL(ana.url()).hash.split('/').pop();
+  const [{ text }] = await getBoard(contract, id);
+  const copy = readPledge(JSON.parse(text).pledge);
+  await press(ana, 'Remove');
+  await sees(ben, 'You signed before, and that still counts.');
+  await sign(ben, 'Ben', '50', '1');
+  await sees(ben, 'up to €50');
+  const organiser = Keypair.fromSecret(await ana.evaluate(() => localStorage.getItem('onlyif-key')));
+  await assert.rejects(settle({ contract, id, slips: [copy], payer: organiser }), { code: 110 });
   assert.deepEqual([...ana.errors, ...ben.errors], []);
 }
 
@@ -90,6 +118,7 @@ for (const engine of engines) {
     check(`${engine}: guided demo and three cheats, 320 px wide`, () => guidedDemo(browser, 'phone')),
     check(`${engine}: guided demo and three cheats, 1440 px wide`, () => guidedDemo(browser, 'computer')),
     check(`${engine}: two people share a plan`, () => planWithTwoPeople(browser)),
+    check(`${engine}: a removed pledge can't be used after signing again`, () => removedPledge(browser)),
   ]);
   await browser.close();
 }

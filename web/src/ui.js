@@ -20,10 +20,15 @@ export const money = (units) => {
   return `€${n.toLocaleString('en', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 };
 
-/** Reads an amount someone typed. Returns null if it isn't one. */
+/**
+ * Reads an amount someone typed. Returns null if it isn't one. Both "1,200.50" and
+ * "1.200,50" work: three digits after a separator are thousands, never cents.
+ */
 export function parseMoney(text) {
-  const m = /^(\d{1,9})(?:[.,](\d{1,7}))?$/.exec(text.trim());
-  return m && BigInt(m[1]) * 10_000_000n + BigInt((m[2] ?? '').padEnd(7, '0'));
+  const plain = text.replace(/[\s€]/g, '');
+  const m = /^(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*|\d{1,9})(?:([.,])(\d{1,2}))?$/.exec(plain);
+  if (!m || (m[2] && m[2] === m[3])) return null;
+  return BigInt(m[1].replace(/[.,]/g, '')) * 10_000_000n + BigInt((m[4] ?? '').padEnd(7, '0'));
 }
 
 export const txLink = (hash, text = 'See the transaction') =>

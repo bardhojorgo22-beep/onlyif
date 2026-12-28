@@ -4,7 +4,7 @@ import { Keypair, StrKey } from '@stellar/stellar-sdk';
 import { fund, giveEuros } from './accounts.js';
 import { building, flatsFor } from './building.js';
 import { CONTRACT as contract, EURO as token } from './config.js';
-import { balanceOf, crew } from './crew.js';
+import { balanceOf, crew, settleBest } from './crew.js';
 import { findGroup } from './group.js';
 import * as onlyif from './onlyif.js';
 import { h, money, parseMoney, terms, txLink, whyOut } from './ui.js';
@@ -105,6 +105,7 @@ export function newPlan() {
     h('p', { class: 'small' }, 'Test network only. Your browser makes a test account for you and keeps its key on this device.')) };
 }
 
+const accountLink = (who) => h('a', { class: 'address', href: `https://stellar.expert/explorer/testnet/account/${who}`, target: '_blank', rel: 'noopener' }, who);
 const time = (unix) => new Date(unix * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
 // ---- one plan --------------------------------------------------------------
@@ -140,6 +141,7 @@ async function run(el, id, isGone, setTimer) {
     h('h1', {}, plan.title),
     h('p', { class: 'lead' }, `${money(plan.goal)}, shared by whoever joins. Nobody pays until everyone’s conditions are met.`),
     h('p', {}, `Open until ${time(deadline)}.`),
+    h('p', { class: 'small' }, 'The money goes to ', accountLink(plan.payee), '. Check that it’s who you expect: anyone can write any title.'),
     share());
   const steps = h('div', { class: 'steps' }, head, summary, mineBox);
   el.replaceChildren(block.el, steps);
@@ -157,6 +159,11 @@ async function run(el, id, isGone, setTimer) {
     return button;
   }
 
+  // The organiser can take a pledge off the board, but its signature still works.
+  // So this browser remembers what it signed, until that is withdrawn.
+  const signedKey = () => `onlyif-signed:${id}:${me}`;
+  const hasSigned = () => localStorage.getItem(signedKey()) !== null;
+
   const crewOf = crew(onlyif, { contract, token, id });
   async function load(options) {
     const now = await crewOf(options);
@@ -166,7 +173,7 @@ async function run(el, id, isGone, setTimer) {
 
   let shown = '';
   async function refresh() {
-    const receipt = await onlyif.getReceipt(contract, id);
+    const receipt = await onlyif.getReceipt({ contract, token, id });
     const { people, junk, problems, able } = await load();
     if (isGone()) return;
     const result = findGroup(plan.goal, able, onlyif.MAX_GROUP);
@@ -192,7 +199,9 @@ async function run(el, id, isGone, setTimer) {
 
   function showPaid(receipt, people) {
     const paid = [...receipt.paid].map(([who, share], i) => ({ name: nameOf(who), state: 'paid', paid: share, order: i }));
-    const left = people.filter((p) => !receipt.paid.has(p.who)).map((p) => ({ name: nameOf(p.who), state: 'shut', note: 'not charged' }));
+    // Without the transaction's details, don't claim that anyone did or didn't pay.
+    const left = people.filter((p) => !receipt.paid.has(p.who))
+      .map((p) => (paid.length ? { name: nameOf(p.who), state: 'shut', note: 'not charged' } : { name: nameOf(p.who), state: 'open', note: 'signed' }));
     block.update([...paid, ...left], { paid: true, text: 'Paid' });
     summary.replaceChildren(
       h('h2', {}, 'Paid, all at once'),
@@ -229,10 +238,9 @@ async function run(el, id, isGone, setTimer) {
       status.replaceChildren(h('p', { class: 'busy' }, 'Checking everyone once more…'));
       try {
         await ready(key);
-        const now = findGroup(plan.goal, (await load({ checkAll: true })).able, onlyif.MAX_GROUP);
-        need(now.ready && !now.tooMany, 'Something changed a moment ago, and it doesn’t fit together any more.');
+        const { able } = await load({ checkAll: true });
         status.replaceChildren(h('p', { class: 'busy' }, 'Settling for everyone…'));
-        await onlyif.settle({ contract, id, slips: now.group, payer: key });
+        await settleBest(onlyif, { contract, id, payer: key, goal: plan.goal, able });
       } catch (e) {
         console.error(e);
         settle.disabled = false;
@@ -287,12 +295,18 @@ async function run(el, id, isGone, setTimer) {
       await ready(signer, amount, key);
       need(await eurosOf(me) >= amount, 'Test accounts get up to €1,000, so sign for less than that.');
       // An older signature would still work next to a new one, so cancel it first.
-      if (old) { say(`Cancelling your old pledge…${inWallet}`); await onlyif.withdraw({ contract, id, signer, payer: key }); }
+      // A wallet may have signed in another browser, so there it always does.
+      if (old || hasSigned() || signer !== key) {
+        say(`Cancelling any older pledge…${inWallet}`);
+        await onlyif.withdraw({ contract, id, signer, payer: key });
+        localStorage.removeItem(signedKey());
+      }
       say(`Signing your pledge…${inWallet}`);
       const pledge = await onlyif.signPledge({
         contract, token: plan.token, id, signer, cap: amount, minPeople: Number(min.value) || 1, needs,
         round: await onlyif.getRound(contract, id, me), until: await onlyif.ledgerAt(deadline),
       });
+      localStorage.setItem(signedKey(), '1');
       say(`Putting it on the board…${inWallet}`);
       await onlyif.post({ contract, id, signer, payer: key, text: JSON.stringify({ name: name.value.trim(), pledge }) });
       localStorage.setItem('onlyif-name', name.value.trim());
@@ -300,11 +314,13 @@ async function run(el, id, isGone, setTimer) {
       shown = '';
       await refresh();
     });
-    const leave = old && h('button', { onclick: async () => {
+    const loose = !old && hasSigned();
+    const leave = (old || loose) && h('button', { onclick: async () => {
       leave.disabled = true;
       leave.textContent = 'Withdrawing…';
       try {
         await onlyif.withdraw({ contract, id, signer, payer: key });
+        localStorage.removeItem(signedKey());
         editing = false;
         shown = '';
         await refresh();
@@ -317,6 +333,7 @@ async function run(el, id, isGone, setTimer) {
     } }, 'Withdraw');
     mineBox.replaceChildren(...[
       h('h2', {}, old ? 'You’re in' : 'Add your pledge'),
+      loose && h('p', { class: 'refusal' }, h('strong', {}, 'You signed before, and that still counts.'), ' Your pledge isn’t on the board any more, but someone who kept a copy could use it. Withdraw to cancel it, or sign again to replace it.'),
       h('p', {}, old ? 'Your money is still in your account. You can change your mind until it’s settled.' : 'You sign what you’d agree to. Your money stays in your account until everything fits.'),
       form, leave && h('p', { class: 'after' }, leave), walletChoice()].filter(Boolean));
   }

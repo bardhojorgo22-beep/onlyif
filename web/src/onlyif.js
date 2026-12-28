@@ -1,6 +1,6 @@
 // Everything OnlyIf does on Stellar. Runs unchanged in the browser and in Node.
 import {
-  Account, Address, Asset, BASE_FEE, Keypair, Networks, Operation, TransactionBuilder,
+  Account, Address, Asset, BASE_FEE, Keypair, Networks, Operation, StrKey, TransactionBuilder,
   authorizeEntry, authorizeInvocation, buildAuthorizationEntryPreimage, hash, nativeToScVal, rpc, scValToNative, xdr,
 } from '@stellar/stellar-sdk';
 
@@ -18,6 +18,8 @@ const POLL_SECONDS = 0.75;
  * euros fit and 32 didn't (`npm run capacity`).
  */
 export const MAX_GROUP = 30;
+/** The contract's limit on how many people one pledge can name. */
+export const MAX_NEEDS = 5;
 
 export const server = new rpc.Server(RPC_URL);
 
@@ -107,7 +109,11 @@ export function isGenuine(pledge, { contract, token, id }) {
     const { entry, who, until } = pledge;
     const wanted = permission({ ...pledge, contract, token, id });
     if (entry.rootInvocation.toXdr('base64') !== wanted.toXdr('base64')) return false;
-    const [{ public_key: key, signature }] = scValToNative(entry.credentials.value.signature);
+    // Terms the contract always refuses would block everyone who settles with them.
+    if (pledge.cap <= 0n || pledge.needs.length > MAX_NEEDS) return false;
+    const signatures = scValToNative(entry.credentials.value.signature);
+    if (signatures.length !== 1) return false;
+    const [{ public_key: key, signature }] = signatures;
     const payload = hash(buildAuthorizationEntryPreimage(entry, until, NETWORK).toXdr());
     const signer = Keypair.fromPublicKey(who);
     return signer.rawPublicKey().every((b, i) => b === key[i]) && signer.verify(payload, signature);
@@ -295,6 +301,9 @@ export async function getBoard(contract, id) {
   return entries.map(([who, text]) => ({ who, text: new TextDecoder().decode(text) }));
 }
 
+/** A name that is safe to show: short, and without characters that flip or hide text. */
+const cleanName = (name) => (typeof name === 'string' && name.replace(/\p{C}/gu, '').trim().slice(0, 24)) || 'Someone';
+
 /**
  * Splits a board into real pledges for this plan and junk. Junk is anything
  * that isn't a pledge, was changed, has expired, or was put up by somebody
@@ -308,7 +317,7 @@ export function sortBoard(entries, { contract, token, id, ledger }) {
       const { name, pledge } = JSON.parse(text);
       const p = readPledge(pledge);
       if (p.who !== who || p.until <= ledger || !isGenuine(p, { contract, token, id })) throw new Error('not genuine');
-      pledges.push({ ...p, name: (typeof name === 'string' && name.trim().slice(0, 24)) || 'Someone' });
+      pledges.push({ ...p, name: cleanName(name) });
     } catch {
       junk.push(who);
     }
@@ -324,11 +333,35 @@ export async function ledgerAt(deadline) {
 }
 
 /**
- * What really happened when a plan was settled, read from the transaction
- * itself. Returns null if it isn't settled, and only the ledger number if the
- * RPC server no longer keeps that transaction.
+ * Who paid what in one settlement, added up from the euros that really moved.
+ * `events` are a transaction's contract events, in order. Other contracts and
+ * other plans may be in the same transaction, so only transfers just before this
+ * plan's own "settled" event count.
  */
-export async function getReceipt(contract, id) {
+export function paidIn(events, { contract, token, id }) {
+  let paid = new Map();
+  let billPaid = false;
+  for (const { source, topics, data } of events) {
+    if (source === token && topics[0] === 'transfer') {
+      const [, from, to] = topics;
+      const amount = data?.amount ?? data;
+      if (to === contract) paid.set(from, (paid.get(from) ?? 0n) + amount);
+      else if (from === contract && !billPaid) billPaid = true; // the first one out is the bill
+      else if (from === contract) paid.set(to, (paid.get(to) ?? 0n) - amount);
+    } else if (source === contract && topics[0] === 'settled') {
+      if (toHex(topics[1]) === id) return paid;
+      paid = new Map();
+      billPaid = false;
+    }
+  }
+  return new Map();
+}
+
+/**
+ * What really happened when a plan was settled. Returns null if it isn't
+ * settled. `paid` is empty if the RPC server no longer keeps the transaction.
+ */
+export async function getReceipt({ contract, token, id }) {
   const ledger = await getSettled(contract, id);
   if (!ledger) return null;
   try {
@@ -337,10 +370,10 @@ export async function getReceipt(contract, id) {
     });
     const event = events.find((e) => scValToNative(e.topic[0]) === 'settled' && toHex(scValToNative(e.topic[1])) === id);
     const tx = await server.getTransaction(event.txHash);
-    const shares = scValToNative(tx.returnValue);
-    const inner = tx.envelopeXdr.value.tx;
-    const [, pledges] = inner.operations[0].body.value.hostFunction.value.args.map(scValToNative);
-    return { ledger, hash: event.txHash, paid: new Map(pledges.map((p, i) => [p.who, shares[i]])) };
+    const plain = tx.events.contractEventsXdr.flat().map((e) => ({
+      source: StrKey.encodeContract(e.contractId.value), topics: e.body.value.topics.map(scValToNative), data: scValToNative(e.body.value.data),
+    }));
+    return { ledger, hash: event.txHash, paid: paidIn(plain, { contract, token, id }) };
   } catch (e) {
     console.warn('No details for the settlement', e);
     return { ledger, hash: null, paid: new Map() };

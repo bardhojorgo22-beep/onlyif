@@ -1,5 +1,6 @@
 // Who is really in: the pledges on a plan's board, checked against the ledger.
-import { Refused, sortBoard } from './onlyif.js';
+import { findGroup } from './group.js';
+import { MAX_GROUP, Refused, sortBoard } from './onlyif.js';
 
 /** Error codes from the token for an account that has never held it. */
 const NEVER_HELD = [6, 13];
@@ -43,4 +44,37 @@ export function crew(chain, { contract, token, id }) {
     }));
     return { people, junk, problems, able: people.filter((_, i) => !problems[i]) };
   };
+}
+
+/** Refusals that are about the plan or the timing, not about one person's pledge. */
+const ABOUT_THE_PLAN = [102, 103, 104, 113];
+
+/**
+ * Settles with the largest group in `able`. If the network refuses, one pledge may
+ * look fine and still not work, for example because its owner gave up their key.
+ * So this looks for one person whose absence makes it work, and goes ahead
+ * without them. Returns them as `without`.
+ */
+export async function settleBest(chain, { contract, id, payer, goal, able }) {
+  const best = findGroup(goal, able, MAX_GROUP);
+  if (!best.ready || best.tooMany) throw new Error('Something changed a moment ago, and it doesn’t fit together any more.');
+  try {
+    await chain.settle({ contract, id, slips: best.group, payer });
+    return { without: null };
+  } catch (e) {
+    if (!(e instanceof Refused) || ABOUT_THE_PLAN.includes(e.code)) throw e;
+    for (const person of best.group) {
+      const rest = findGroup(goal, able.filter((p) => p !== person), MAX_GROUP);
+      if (!rest.ready || rest.tooMany) continue;
+      try {
+        // Refused here means refused before sending, so trying costs nothing.
+        const ready = await chain.prepare(chain.settlement({ contract, id, slips: rest.group, payer }));
+        await chain.submit(ready);
+        return { without: person };
+      } catch (again) {
+        if (!(again instanceof Refused)) throw again;
+      }
+    }
+    throw e;
+  }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
-import { crew } from '../src/crew.js';
+import { crew, settleBest } from '../src/crew.js';
 import { Refused, server, signPledge, submit } from '../src/onlyif.js';
 
 const [contract, token] = [1, 2].map((n) => StrKey.encodeContract(Buffer.alloc(32, n)));
@@ -73,4 +73,23 @@ test('a dropped connection is never reported as a refusal', async (t) => {
   await assert.rejects(soon(submit(tx)), (e) => e.unknown && !(e instanceof Refused));
   answers = [{ status: 'NOT_FOUND' }];
   await assert.rejects(soon(submit(tx)), /didn’t take it in time/);
+});
+
+test('one pledge that doesn’t work can’t stop everyone else', async () => {
+  const able = ['ana', 'ben', 'cleo'].map((who, i) => ({ who, cap: 50n + BigInt(i), minPeople: 1, needs: [] }));
+  const tried = [];
+  const chainWith = (bad, code = '') => {
+    const go = async ({ slips }) => {
+      tried.push(slips.map((p) => p.who).join());
+      if (slips.some((p) => bad.includes(p.who))) throw new Refused(code || 'Error(Auth, InvalidAction)');
+    };
+    return { settle: go, settlement: (x) => x, prepare: async (x) => { await go(x); return x; }, submit: async () => {} };
+  };
+  const run = (chain, goal = 90n) => settleBest(chain, { contract, id, payer: ana, goal, able });
+  assert.equal((await run(chainWith([]))).without, null);
+  assert.equal((await run(chainWith(['ben']))).without.who, 'ben');
+  await assert.rejects(run(chainWith(['ben']), 140n), Refused, 'not if the others can’t cover it');
+  tried.length = 0;
+  await assert.rejects(run(chainWith(['ben'], 'Error(Contract, #104)')), /deadline/);
+  assert.equal(tried.length, 1, 'no point in trying others after the deadline');
 });

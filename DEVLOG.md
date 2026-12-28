@@ -184,3 +184,35 @@ ok   webkit: guided demo and three cheats, 320 px wide (54 s)
 ok   webkit: guided demo and three cheats, 1440 px wide (58 s)
 all checks passed
 ```
+
+## 28 Dec, night: an attacker's review
+
+A second AI agent tried to break the contract and the site. It found no way to
+charge anyone beyond a pledge they had signed. The website had real problems, all
+fixed there, so the contract didn't change:
+
+- **An old, higher pledge could still be used.** The organiser can take a pledge
+  off the board, but that doesn't cancel the signature. The site then let you sign
+  a lower one without cancelling the first. In the reviewer's test a €200 pledge was
+  removed, its owner signed for €50, and the saved copy was used to
+  [charge €150](https://stellar.expert/explorer/testnet/tx/3426d35c3d1d733d938049ec48e78c9e81460643827d76ca3855675963c73ebc).
+  Now the browser remembers that you signed, warns you, and cancels the old pledge
+  before you sign again. With a wallet it always cancels first.
+- **One pledge that can't work blocked everyone.** For example a cap of zero, or an
+  account that gave up its key. Impossible terms are now ignored, and if settling is
+  refused, the site looks for one person to leave out.
+- **The receipt could be fooled** by settling through another contract. It now adds
+  up the euros that really moved.
+- **You couldn't see who gets the money.** The plan page now shows the account.
+- "1,200" was read as €1.20, and a name could contain characters that reverse text.
+
+`npm run browser` now replays the first attack and checks that error 110 stops it:
+
+```
+$ npm run browser -- chromium
+ok   chromium: two people share a plan (52 s)
+ok   chromium: a removed pledge can't be used after signing again (52 s)
+ok   chromium: guided demo and three cheats, 320 px wide (57 s)
+ok   chromium: guided demo and three cheats, 1440 px wide (61 s)
+all checks passed
+```
