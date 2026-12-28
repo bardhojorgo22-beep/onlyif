@@ -89,7 +89,7 @@ export function demo() {
     h('p', { class: 'lead' }, `The lift is broken and the repair costs ${money(GOAL)}. Five neighbours would pay, each on their own conditions. You live here too.`),
     h('p', {}, 'Nobody hands over money first, and nobody has to hold it. Each person signs what they’d agree to. When it all fits, one transaction charges everyone at once.'),
     start.button, start.status,
-    h('p', { class: 'small' }, 'This runs on Stellar’s test network with test euros. No wallet or sign-up.'),
+    h('p', { class: 'small' }, 'This runs on Stellar’s test network with test euros. No wallet or sign-up. The demo settles straight away; a real plan can first give everyone time to join.'),
   );
 
   async function makePlan(title) {

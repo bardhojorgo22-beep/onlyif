@@ -30,6 +30,7 @@ const REASONS = {
   110: 'Someone withdrew their pledge.',
   111: 'The board is full.',
   112: 'This exact plan exists already.',
+  113: 'It’s too early. This plan gives people more time to join.',
   // The token's own refusal.
   10: 'Someone doesn’t have the money any more.',
   13: 'That account can’t receive this currency yet.',
@@ -141,6 +142,9 @@ const build = (account, op) => new TransactionBuilder(account, { fee: BASE_FEE, 
   .addOperation(op).setTimeout(60).build();
 
 const RPC_BUSY = -32004;
+/** The extra work and fee (in stroops, 0.02 XLM) that go with spare room. */
+const SPARE_WORK = 3_000_000;
+const SPARE_FEE = 200_000;
 
 async function simulate(tx, tries = 4) {
   let sim;
@@ -159,9 +163,10 @@ async function simulate(tx, tries = 4) {
  * Builds a contract call, checks it against the current ledger and signs it for
  * `payer`, who pays the fee. `signers` approve their own part of it; `auth`
  * holds approvals signed earlier, such as pledges. A call that would fail now
- * is refused here, before it costs anything.
+ * is refused here, before it costs anything. `spare` reserves room for that many
+ * more bytes than the call needs now, in case others get in first.
  */
-export async function prepare({ contract, name, args, payer, signers = [], auth }) {
+export async function prepare({ contract, name, args, payer, signers = [], auth, spare = 0 }) {
   const attempt = async (list) => {
     const tx = build(await server.getAccount(payer.publicKey()), invoke(contract, name, args, list));
     return { tx, sim: await simulate(tx) };
@@ -177,6 +182,11 @@ export async function prepare({ contract, name, args, payer, signers = [], auth 
       return authorizeEntry(entry, key, until, NETWORK);
     });
     ({ tx, sim } = await attempt(await Promise.all(signed)));
+  }
+  if (spare) {
+    const { instructions, diskReadBytes, writeBytes } = sim.transactionData.build().resources;
+    sim.transactionData.setResources(instructions + SPARE_WORK, diskReadBytes, writeBytes + spare);
+    sim.minResourceFee = String(Number(sim.minResourceFee) + SPARE_FEE);
   }
   const ready = rpc.assembleTransaction(tx, sim).build();
   ready.sign(payer);
@@ -196,14 +206,18 @@ export const send = async (call) => submit(await prepare(call));
 
 // ---- the contract ----------------------------------------------------------
 
-/** Starts a plan. Its `id` is the hash of its terms, as hex. */
-export async function openPlan({ contract, token, title, organiser, payee, goal, deadline, payer = organiser }) {
+/**
+ * Starts a plan. Its `id` is the hash of its terms, as hex. Until `settleFrom`
+ * (Unix seconds) nobody can settle it, so there is time for more people to join.
+ */
+export async function openPlan({ contract, token, title, organiser, payee, goal, settleFrom = 0, deadline, payer = organiser }) {
   const plan = struct({
     title: nativeToScVal(title, { type: 'string' }),
     organiser: addr(organiser.publicKey()),
     payee: addr(payee),
     token: addr(token),
     goal: i128(goal),
+    settle_from: u64(settleFrom),
     deadline: u64(deadline),
   });
   const done = await send({ contract, name: 'open', args: [plan], payer, signers: [organiser] });
@@ -225,22 +239,61 @@ export const settle = (group) => send(settlement(group));
 export const withdraw = ({ contract, id, signer, payer = signer }) =>
   send({ contract, name: 'withdraw', args: [bytes(id), addr(signer.publicKey())], payer, signers: [signer] });
 
-/** Puts text on the plan's board under the signer's name. */
-export const post = ({ contract, id, text, signer, payer = signer }) => send({
-  contract, name: 'post', payer, signers: [signer],
-  args: [bytes(id), addr(signer.publicKey()), xdr.ScVal.scvBytes(new TextEncoder().encode(text))],
-});
+/**
+ * Puts text on the plan's board under the signer's name. Others may post in the
+ * same few seconds and make the board larger, so this reserves room for about 40
+ * more names. If that isn't enough it tries again, which is harmless.
+ */
+export async function post({ contract, id, text, signer, payer = signer, tries = 5 }) {
+  try {
+    return await send({
+      contract, name: 'post', payer, signers: [signer], spare: 2000,
+      args: [bytes(id), addr(signer.publicKey()), xdr.ScVal.scvBytes(new TextEncoder().encode(text))],
+    });
+  } catch (e) {
+    if (!e.hash || tries <= 1) throw e;
+    await new Promise((r) => setTimeout(r, Math.random() * 3000));
+    return post({ contract, id, text, signer, payer, tries: tries - 1 });
+  }
+}
 
 /** Moves money outside the plan, straight between two accounts. */
 export const transfer = ({ token, from, to, amount }) =>
   send({ contract: token, name: 'transfer', args: [addr(from.publicKey()), addr(to), i128(amount)], payer: from });
 
+/** Lets the organiser take entries off the board. */
+export const remove = ({ contract, id, who, organiser }) => send({
+  contract, name: 'remove', args: [bytes(id), people(who)], payer: organiser,
+});
+
 export const getPlan = (contract, id) => read(contract, 'plan', [bytes(id)]);
 export const getRound = (contract, id, who) => read(contract, 'round', [bytes(id), addr(who)]);
 export const getSettled = (contract, id) => read(contract, 'settled', [bytes(id)]);
+/** What's on a plan's board: who put it there, and the text. Anyone can write anything. */
 export async function getBoard(contract, id) {
-  const slips = await read(contract, 'board', [bytes(id)]);
-  return slips.map((bytes) => new TextDecoder().decode(bytes));
+  const entries = await read(contract, 'board', [bytes(id)]);
+  return entries.map(([who, text]) => ({ who, text: new TextDecoder().decode(text) }));
+}
+
+/**
+ * Splits a board into real pledges for this plan and junk. Junk is anything
+ * that isn't a pledge, was changed, has expired, or was put up by somebody
+ * other than the person who signed it. A broken entry can't stop the others.
+ */
+export function sortBoard(entries, { contract, token, id, ledger }) {
+  const pledges = [];
+  const junk = [];
+  for (const { who, text } of entries) {
+    try {
+      const { name, pledge } = JSON.parse(text);
+      const p = readPledge(pledge);
+      if (p.who !== who || p.until <= ledger || !isGenuine(p, { contract, token, id })) throw new Error('not genuine');
+      pledges.push({ ...p, name: (typeof name === 'string' && name.trim().slice(0, 24)) || 'Someone' });
+    } catch {
+      junk.push(who);
+    }
+  }
+  return { pledges, junk };
 }
 export const getMoney = (token, who) => read(token, 'balance', [addr(who)]);
 

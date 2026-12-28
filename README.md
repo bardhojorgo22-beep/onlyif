@@ -16,7 +16,7 @@ It's the same for a shared boiler, a minimum order from a supplier, a pitch that
 
 ## How it works
 
-1. Someone starts a plan: what it costs, who gets paid, and by when.
+1. Someone starts a plan: what it costs, who gets paid, and by when. They can also give people time to join before anyone may settle it.
 2. Each person signs a **pledge**: *"up to €200, only if at least 5 people join, and only if Ana does."* The money stays in their account. Signing itself sends nothing and costs nothing.
 3. When a group's conditions all fit together, **anyone** can settle. One transaction charges everybody, pays the bill and splits it evenly, with nobody above their own limit. If one person can't pay, nobody does.
 
@@ -24,7 +24,7 @@ The more people join, the less each one pays. In the demo Ana offers up to €25
 
 ### Why Stellar
 
-A Soroban contract can ask for `require_auth_for_args`: each person approves only the part of a call that concerns them. So a pledge is one signed authorization entry holding that person's own terms and one exact transfer. It works with any Stellar asset, needs no allowance or deposit, no fee from the signer, and no contact with the other signers. Later, one transaction carries all the entries, and the network checks every signature, uses each one only once, and undoes everything if any part fails.
+A Soroban contract can ask for `require_auth_for_args`: each person approves only the part of a call that concerns them. So a pledge is one signed authorization entry holding that person's own terms and one exact transfer. It works with any Stellar asset, needs no allowance or deposit, no network fee for the signature, and no contact with the other signers. Later, one transaction carries all the entries, and the network checks every signature, uses each one only once, and undoes everything if any part fails.
 
 On chains with one signer per transaction, this usually takes a deposit into an escrow contract, or a spending approval that stays open.
 
@@ -35,24 +35,38 @@ On chains with one signer per transaction, this usually takes a deposit into an 
 | Function | |
 | --- | --- |
 | `open` | Starts a plan. Its ID is the hash of its terms, so signing for a plan means signing for all of them. |
-| `settle` | Checks every person's conditions, pulls each limit, pays the goal and returns what wasn't needed, all in one call. |
+| `settle` | Refuses before the plan's start time and after its deadline. Then it checks every person's conditions, pulls each limit, pays the goal and returns what wasn't needed, all in one call. |
 | `withdraw` | Cancels every pledge you signed for a plan, including copies other people kept. |
 | `post`, `board` | A noticeboard for signed pledges, so there's no server. `settle` never trusts it. |
+| `remove` | Lets the organiser, and nobody else, take entries off the board. |
 
 Finding *which* people can go ahead is a puzzle, because one person leaving can knock out others. [`web/src/group.js`](web/src/group.js) starts with everyone and removes whoever's conditions fail, until nothing changes. A bigger group never breaks a condition, so there is exactly one largest group. A test compares the answer with every possible group in 3,000 random cases.
 
 ## See it for yourself
 
-Contract on testnet: [`CAJWY4L6JNAKLQQT6STWPWGK34IMZ5B4VXDVVWKFJOK3JC35OO7XW5AO`](https://stellar.expert/explorer/testnet/contract/CAJWY4L6JNAKLQQT6STWPWGK34IMZ5B4VXDVVWKFJOK3JC35OO7XW5AO)
+Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`](https://stellar.expert/explorer/testnet/contract/CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR)
 
 | What | Transaction |
 | --- | --- |
-| Four separate signatures, one settlement | [f4289388…](https://stellar.expert/explorer/testnet/tx/f42893886985e06d084fe83b10e500405fc16b6c98062abc2f90dbc3c49aeb3a) |
-| One person spent their money after signing: it failed and nobody was charged | [1314cb8a…](https://stellar.expert/explorer/testnet/tx/1314cb8a2641c7b021ec6b9b28159f66db45dd48ddd734eac09e18af9ef4d1c5) |
-| A pledge withdrawn, which makes the old signature useless | [95ed63ae…](https://stellar.expert/explorer/testnet/tx/95ed63aeda7a5452b1a6cd5054e49abe4f7e16d332b7d24e43e9bd31b37d8bb6) |
-| 31 people settled at once, for a fee of 0.036 XLM | [d0556ce8…](https://stellar.expert/explorer/testnet/tx/d0556ce83c37b116365fa96e933356454da4a1ce0b51e378ffde22535c25f664) |
+| Four separate signatures, one settlement | [c5e238b4…](https://stellar.expert/explorer/testnet/tx/c5e238b4b352ac36533ef564f4176a2d6819b2ddea9ff02fde7fe23a9685348f) |
+| One person spent their money after signing: it failed and nobody was charged | [0417ca4c…](https://stellar.expert/explorer/testnet/tx/0417ca4c82cff15607f7aba7e39b9587e3f8441272bc2f301904549370c458e7) |
+| Someone tried to settle before the plan's start time: refused | [4f7b4d3d…](https://stellar.expert/explorer/testnet/tx/4f7b4d3dd55f018e4d242986f25dc4f19d162981dd4df53bdcc2db70b4486adc) |
+| A pledge withdrawn, which makes the old signature useless | [306511a6…](https://stellar.expert/explorer/testnet/tx/306511a6ebca3419ff7a6848a4cc64546b98967634f3820eeefbfc1af958b37b) |
+| The organiser cleared 99 junk entries off a full board | [3d416f64…](https://stellar.expert/explorer/testnet/tx/3d416f6425794990c6f612e8c45200781f31e0599df1ef4686c3b5d9866c7139) |
+| 31 people settled at once, for a fee of 0.036 XLM | [8ae7619e…](https://stellar.expert/explorer/testnet/tx/8ae7619eaa887a547078eab441529a9855ba26b843612e063db97975d50a61af) |
 
-`npm run prove` makes the first three again with new accounts. The money is a test euro: an ordinary Stellar asset that a [small contract](testmoney/src/lib.rs) gives to anyone who asks.
+`npm run prove` makes the first four again with new accounts, and `npm run board` the fifth. The money is a test euro: an ordinary Stellar asset that a [small contract](testmoney/src/lib.rs) gives to anyone who asks.
+
+## What real neighbours would need
+
+This works on testnet today, but a real building couldn't use it yet.
+
+- **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset, so that part is a setting. I haven't tried it with EURC. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
+- **Their own wallet: missing.** The site makes a test key in the browser. Real people need a wallet that shows a pledge in plain words before they sign it.
+- **Getting euros in and out: missing.** Neighbours have bank accounts, and so does the lift company. They'd need a service that changes bank euros to EURC and back.
+- **An audit** of the contract, before any real money.
+
+Until then the likeliest first users are groups who already hold stablecoins, such as a co-op or a remote team splitting one bill.
 
 ## How to run it
 
@@ -69,8 +83,9 @@ Open the address it prints. The site uses the contract above.
 
 | In `web/` | |
 | --- | --- |
-| `npm test` | Tests for the group finder and the split |
+| `npm test` | Tests for the group finder, the split and the junk filter |
 | `npm run prove` | The whole thing on testnet with new accounts, including everything that must be refused. About 40 seconds. |
+| `npm run board` | Floods a plan's noticeboard with junk and clears it. About a minute. |
 | `npm run capacity` | Measures the largest group that fits in one transaction |
 | `npm run deploy` | Puts your own copy of the contracts on testnet and points the site at it |
 
@@ -88,9 +103,10 @@ stellar contract build --out-dir ../web/wasm   # needs the Stellar CLI 30+
 - **A pledge is not a guarantee.** Someone can spend their money or withdraw before the plan settles. Then nobody pays, and the group is short one person. That's the price of not taking deposits.
 - **About 30 people at most.** Stellar allows 16 KB of events per transaction. In test euros 31 people settled and 32 failed, so the site stops at 30 ([how this was found](DEVLOG.md)).
 - **You need your full limit in your account** when it settles, even though the unused part comes back in the same transaction.
-- **Whoever settles picks the group.** They could leave someone out, but can't charge anyone beyond what they signed.
+- **Whoever settles picks the group.** From the plan's start time on, the first group that fits can settle, even if it leaves out someone who joined. The others then pay more, but never beyond what they signed. The start time gives people a chance to join; it doesn't guarantee a place.
+- **The noticeboard can be spammed.** It has 100 places and anyone can post for a small network fee. The site ignores anything that isn't a valid pledge, and the organiser can clear entries, but a stubborn spammer can fill it again. The organiser can also take a real pledge off. Neither can move money, and a pledge still works if it's sent to the group another way, though the site has no button for that.
 - **"At least 5 people" counts accounts, not humans.** One person could sign with several. Naming a neighbour, or setting a low limit, is a stronger condition.
-- **Names on a plan are whatever people typed.** The site keeps a test key in your browser. It doesn't connect to wallets yet.
+- **Names on a plan are whatever people typed.** Someone could call themselves Ana. The site keeps a test key in your browser. It doesn't connect to wallets yet.
 - The RPC server keeps transactions for a limited time, so old plans show that they were paid but not by whom.
 
 ## Also out there

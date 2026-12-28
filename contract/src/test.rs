@@ -40,6 +40,7 @@ impl World {
             payee: self.payee.clone(),
             token: self.token.address.clone(),
             goal,
+            settle_from: 0,
             deadline: NOW + 1000,
         }
     }
@@ -292,6 +293,28 @@ fn nothing_settles_from_the_deadline_on() {
 }
 
 #[test]
+fn nobody_can_settle_before_the_plan_allows_it() {
+    let w = World::new();
+    let mut plan = w.terms(300);
+    plan.settle_from = NOW + 500;
+    w.env.mock_all_auths();
+    let id = w.app.open(&plan);
+    let [a, b, late] = [0; 3].map(|_| w.pledge(&w.person(200), 150, 1));
+    let early = [a.clone(), b.clone()];
+    w.refused(&id, &early, Error::TooEarly);
+    w.env.ledger().set_timestamp(NOW + 499);
+    w.refused(&id, &early, Error::TooEarly);
+
+    // The person who needed more time is in, and everyone pays less.
+    w.env.ledger().set_timestamp(NOW + 500);
+    let all = [a, b, late];
+    assert!(w.settle_signed(&id, &all, &all));
+    for p in &all {
+        assert_eq!(w.token.balance(&p.who), 100);
+    }
+}
+
+#[test]
 fn pledges_must_be_sorted_and_positive() {
     let w = World::new();
     let id = w.open(300);
@@ -317,7 +340,9 @@ fn plans_that_cannot_work_are_refused() {
     nameless.title = String::from_str(&w.env, "");
     let mut circular = good.clone();
     circular.payee = w.app.address.clone();
-    for bad in [free, late, nameless, circular] {
+    let mut never = good.clone();
+    never.settle_from = never.deadline;
+    for bad in [free, late, nameless, circular, never] {
         assert_eq!(w.app.try_open(&bad), Err(Ok(Error::BadTerms)));
     }
     let id = w.app.open(&good);
@@ -348,10 +373,8 @@ fn the_board_replaces_a_persons_pledge_and_has_a_limit() {
     w.env.mock_all_auths();
     w.app.post(&id, &a, &Bytes::from_array(&w.env, &[1]));
     w.app.post(&id, &a, &Bytes::from_array(&w.env, &[2]));
-    assert_eq!(
-        w.app.board(&id),
-        vec![&w.env, Bytes::from_array(&w.env, &[2])]
-    );
+    let second = Bytes::from_array(&w.env, &[2]);
+    assert_eq!(w.app.board(&id), vec![&w.env, (a.clone(), second)]);
     let long = Bytes::from_array(&w.env, &[0; MAX_SLIP as usize + 1]);
     assert_eq!(w.app.try_post(&id, &a, &long), Err(Ok(Error::BadTerms)));
     for _ in 1..MAX_BOARD {
@@ -363,6 +386,61 @@ fn the_board_replaces_a_persons_pledge_and_has_a_limit() {
         w.app.try_post(&id, &extra, &Bytes::new(&w.env)),
         Err(Ok(Error::BoardFull))
     );
+}
+
+#[test]
+fn the_organiser_can_clear_junk_off_a_full_board() {
+    let w = World::new();
+    w.env.mock_all_auths();
+    let plan = w.terms(300);
+    let id = w.app.open(&plan);
+    let junk = Bytes::from_array(&w.env, &[9; 30]);
+    let mut spam = Vec::new(&w.env);
+    for _ in 0..MAX_BOARD {
+        let who = Address::generate(&w.env);
+        w.app.post(&id, &who, &junk);
+        spam.push_back(who);
+    }
+    let real = w.person(200);
+    let slip = Bytes::from_array(&w.env, &[1]);
+    let full = w.app.try_post(&id, &real, &slip);
+    assert_eq!(full, Err(Ok(Error::BoardFull)));
+
+    // Only the organiser can, not the person who wants the place.
+    let clear = |by: &Address| {
+        w.env.mock_auths(&[MockAuth {
+            address: by,
+            invoke: &MockAuthInvoke {
+                contract: &w.app.address,
+                fn_name: "remove",
+                args: (id.clone(), spam.clone()).into_val(&w.env),
+                sub_invokes: &[],
+            },
+        }]);
+        w.app.try_remove(&id, &spam).is_ok()
+    };
+    assert!(!clear(&real));
+    assert_eq!(w.app.board(&id).len(), MAX_BOARD);
+    assert!(clear(&plan.organiser));
+    assert_eq!(w.app.board(&id).len(), 0);
+
+    w.env.mock_all_auths();
+    w.app.post(&id, &real, &slip);
+    assert_eq!(w.app.board(&id), vec![&w.env, (real, slip)]);
+}
+
+#[test]
+fn withdrawing_frees_a_place_on_the_board() {
+    let w = World::new();
+    let id = w.open(300);
+    w.env.mock_all_auths();
+    let everyone: StdVec<_> = (0..MAX_BOARD).map(|_| w.person(1)).collect();
+    for who in &everyone {
+        w.app.post(&id, who, &Bytes::new(&w.env));
+    }
+    w.app.withdraw(&id, &everyone[3]);
+    w.app.post(&id, &w.person(1), &Bytes::new(&w.env));
+    assert_eq!(w.app.board(&id).len(), MAX_BOARD);
 }
 
 /// Every goal and every sorted trio of caps up to 12, against the rules.

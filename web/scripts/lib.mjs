@@ -23,6 +23,24 @@ async function run(payer, op) {
   return submit(ready);
 }
 
+/**
+ * Sends a call the contract will refuse, so the refusal is on the ledger for
+ * anyone to look up. Simulation would stop it, so the resources come from
+ * reading the plan, which is all `settle` touches before it says no.
+ */
+export async function sendAnyway(call, payer) {
+  const build = async (name, args, auth, data) => {
+    const tx = new TransactionBuilder(await server.getAccount(payer.publicKey()), { fee: '1000000', networkPassphrase: NETWORK });
+    if (data) tx.setSorobanData(data);
+    return tx.addOperation(Operation.invokeContractFunction({ contract: call.contract, function: name, args, auth })).setTimeout(60).build();
+  };
+  const sim = await server.simulateTransaction(await build('plan', [call.args[0]], []));
+  const data = sim.transactionData.setResources(20_000_000, 100_000, 0).setResourceFee(900_000).build();
+  const tx = await build(call.name, call.args, call.auth, data);
+  tx.sign(payer);
+  return submit(tx);
+}
+
 /** Uploads a compiled contract and creates a new copy of it. */
 export async function deploy(payer, name = 'onlyif', args = []) {
   const wasm = await readFile(new URL(`../wasm/${name}.wasm`, import.meta.url));

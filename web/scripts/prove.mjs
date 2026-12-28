@@ -1,7 +1,7 @@
 // Proves the hard part on testnet: people sign alone, one transaction charges
 // them all, and it is refused whenever anyone's condition fails.
 // Run: npm run prove   (add a contract ID to use an existing one)
-import { accounts, deploy, giveEuros, link, show, units } from './lib.mjs';
+import { accounts, deploy, giveEuros, link, sendAnyway, show, units } from './lib.mjs';
 import { EURO as token } from '../src/config.js';
 import * as onlyif from '../src/onlyif.js';
 import { findGroup } from '../src/group.js';
@@ -62,6 +62,14 @@ say(paid[3] === -units(100) && paid[4] === units(900) && paid.slice(0, 4).every(
 say(paid.reduce((a, b) => a + b, 0n) === 0n, 'every cent is accounted for');
 say((await Promise.all([ana, ben, cleo, dan].map(feesOf))).every((x, i) => x === xlmBefore[i]), 'the four people paid no network fee');
 await refused('settling again', 103, () => settle([A, B, C, D]));
+
+// Too early: this plan gives people an hour to join before anyone can settle.
+const patient = await onlyif.openPlan({ contract, token, title: 'No rush', organiser, payee: payee.publicKey(), goal: units(100), settleFrom: deadline - 60, deadline });
+const eager = onlyif.settlement({ contract, id: patient.id, payer: organiser, slips: [
+  await onlyif.signPledge({ contract, token, id: patient.id, cap: units(100), signer: dan, until })] });
+await refused('settling before the plan’s start time', 113, () => onlyif.send(eager));
+try { await sendAnyway(eager, organiser); say(false, 'should have failed on the ledger'); }
+catch (e) { say(Boolean(e.hash), 'sent anyway, it fails on the ledger', e.hash ? link(e.hash) : e.message); }
 
 const second = (await open('Withdrawal check')).id;
 const again = (signer, cap, more) => onlyif.signPledge({ contract, token, id: second, cap: units(cap), signer, until, ...more });
