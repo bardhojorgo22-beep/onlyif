@@ -50,3 +50,23 @@ that event down to a count.
 | --- | --- |
 | Before | 30 (40 failed, sizes between not tried) |
 | After | [40](https://stellar.expert/explorer/testnet/tx/ac578c58ae469c3b38f40528b95daab77aff2e19b6185f3f78eb1ccf1d30d1e3) (41 failed), fee 0.057 XLM |
+
+## 28 Dec: two bugs that only showed with two visitors at once
+
+I ran the demo in two browsers at the same moment.
+
+- **One visitor's plan was refused.** Plans were numbered with a counter. Two
+  plans opened in the same ledger both expected the same number, and the second
+  one then touched storage it hadn't declared, so the network rejected it. Plans
+  are now named by the hash of their terms. That also means a signature covers
+  the whole plan, not just a number.
+- **A wrong explanation.** The page said "someone withdrew" when a person was
+  really out of money. The token contract's error 10 and mine had the same
+  number. Mine now start at 101.
+
+Both fixed, contract redeployed, demo replayed in two browsers plus a shared
+plan at the same time: all passed, no console errors.
+
+The plan's name got longer, so I measured the group size again:
+[40 settled](https://stellar.expert/explorer/testnet/tx/f211f971cd6fd645799b6dcc03afbc925e16a616ff13da054a64e2e9fd8c333e),
+[41 failed](https://stellar.expert/explorer/testnet/tx/eb8474546fd31557cfb3e4b3519af2020db15e1cd09e8dffda480abe19a08946).

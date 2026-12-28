@@ -7,14 +7,16 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/",
+    "test": "node --test",
     "prove": "node scripts/prove.mjs",
-    "capacity": "node scripts/capacity.mjs"
+    "capacity": "node scripts/capacity.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "start": "vite"
   },
   "dependencies": {
+    "@fontsource-variable/familjen-grotesk": "^6.0.1",
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "devDependencies": {

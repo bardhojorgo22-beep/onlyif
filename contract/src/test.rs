@@ -44,7 +44,7 @@ impl World {
         }
     }
 
-    fn open(&self, goal: i128) -> u64 {
+    fn open(&self, goal: i128) -> PlanId {
         self.env.mock_all_auths();
         self.app.open(&self.terms(goal))
     }
@@ -72,13 +72,13 @@ impl World {
 
     /// Settles with only the signatures in `signed`: exactly what those people
     /// agreed to, whatever `pledges` claims.
-    fn settle_signed(&self, id: u64, pledges: &[Pledge], signed: &[Pledge]) -> bool {
+    fn settle_signed(&self, id: &PlanId, pledges: &[Pledge], signed: &[Pledge]) -> bool {
         let here = &self.app.address;
         let parts: StdVec<_> = signed
             .iter()
             .map(|p| {
                 let terms: Vec<soroban_sdk::Val> =
-                    (id, p.cap, p.min_people, p.needs.clone(), p.round).into_val(&self.env);
+                    (id.clone(), p.cap, p.min_people, p.needs.clone(), p.round).into_val(&self.env);
                 let pull: Vec<soroban_sdk::Val> =
                     (p.who.clone(), here.clone(), p.cap).into_val(&self.env);
                 (p.who.clone(), terms, pull)
@@ -114,14 +114,14 @@ impl World {
             })
             .collect();
         self.env.mock_auths(&auths);
-        self.app.try_settle(&id, &self.list(pledges)).is_ok()
+        self.app.try_settle(id, &self.list(pledges)).is_ok()
     }
 
     /// Asserts that settling is refused for `why` and moves nobody's money.
-    fn refused(&self, id: u64, pledges: &[Pledge], why: Error) {
+    fn refused(&self, id: &PlanId, pledges: &[Pledge], why: Error) {
         let before: StdVec<_> = pledges.iter().map(|p| self.token.balance(&p.who)).collect();
         self.env.mock_all_auths();
-        let got = self.app.try_settle(&id, &self.list(pledges));
+        let got = self.app.try_settle(id, &self.list(pledges));
         assert_eq!(got, Err(Ok(why)));
         let after: StdVec<_> = pledges.iter().map(|p| self.token.balance(&p.who)).collect();
         assert_eq!(before, after);
@@ -139,7 +139,7 @@ fn everyone_pays_an_equal_share_and_the_contract_keeps_nothing() {
         w.pledge(&b, 150, 2),
         w.pledge(&c, 200, 1),
     ];
-    assert!(w.settle_signed(id, &group, &group));
+    assert!(w.settle_signed(&id, &group, &group));
     for who in [&a, &b, &c] {
         assert_eq!(w.token.balance(who), 100);
     }
@@ -187,18 +187,18 @@ fn nothing_moves_until_every_condition_holds() {
     let (a, b, c) = (w.person(200), w.person(200), w.person(200));
     let picky = w.pledge(&a, 200, 3);
     let easy = w.pledge(&b, 200, 1);
-    w.refused(id, &[picky.clone(), easy.clone()], Error::TooFewPeople);
+    w.refused(&id, &[picky.clone(), easy.clone()], Error::TooFewPeople);
 
     let mut friend = easy.clone();
     friend.needs = vec![&w.env, c.clone()];
     let a2 = w.pledge(&a, 200, 1);
-    w.refused(id, &[a2, friend.clone()], Error::PersonMissing);
+    w.refused(&id, &[a2, friend.clone()], Error::PersonMissing);
 
-    w.refused(id, &[w.pledge(&c, 299, 1)], Error::GoalNotReached);
-    w.refused(id, &[], Error::GoalNotReached);
+    w.refused(&id, &[w.pledge(&c, 299, 1)], Error::GoalNotReached);
+    w.refused(&id, &[], Error::GoalNotReached);
 
     let group = [picky, friend, w.pledge(&c, 200, 1)];
-    assert!(w.settle_signed(id, &group, &group));
+    assert!(w.settle_signed(&id, &group, &group));
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn if_one_person_spent_their_money_nobody_pays() {
     let group = [w.pledge(&a, 200, 2), w.pledge(&b, 200, 2)];
     w.env.mock_all_auths();
     w.token.transfer(&b, &w.payee, &1);
-    assert!(!w.settle_signed(id, &group, &group));
+    assert!(!w.settle_signed(&id, &group, &group));
     assert_eq!(w.token.balance(&a), 200);
     assert_eq!(w.token.balance(&b), 199);
     assert!(w.app.settled(&id).is_none());
@@ -228,16 +228,16 @@ fn nobody_can_change_what_someone_signed() {
 
     let mut higher = mine.clone();
     higher.cap = 300;
-    assert!(!w.settle_signed(id, &[yours.clone(), higher], &signed));
+    assert!(!w.settle_signed(&id, &[yours.clone(), higher], &signed));
     let mut fewer = mine.clone();
     fewer.min_people = 1;
-    assert!(!w.settle_signed(id, &[fewer, yours.clone()], &signed));
+    assert!(!w.settle_signed(&id, &[fewer, yours.clone()], &signed));
     let mut alone = mine.clone();
     alone.needs = vec![&w.env];
-    assert!(!w.settle_signed(id, &[alone, yours.clone()], &signed));
+    assert!(!w.settle_signed(&id, &[alone, yours.clone()], &signed));
     // A third person can't be added without signing.
     let c = w.pledge(&w.person(900), 200, 1);
-    assert!(!w.settle_signed(id, &[mine.clone(), yours.clone(), c], &signed));
+    assert!(!w.settle_signed(&id, &[mine.clone(), yours.clone(), c], &signed));
     // Signatures for one plan are worth nothing on another.
     let on_other_plan = {
         w.env.mock_auths(&[]);
@@ -245,7 +245,7 @@ fn nobody_can_change_what_someone_signed() {
     };
     assert!(on_other_plan.is_err());
 
-    assert!(w.settle_signed(id, &signed, &signed));
+    assert!(w.settle_signed(&id, &signed, &signed));
 }
 
 #[test]
@@ -254,8 +254,8 @@ fn nobody_can_be_charged_twice() {
     let id = w.open(300);
     let (a, b) = (w.person(900), w.person(900));
     let (pa, pb) = (w.pledge(&a, 200, 1), w.pledge(&b, 200, 1));
-    w.refused(id, &[pa.clone(), pa.clone()], Error::SamePersonTwice);
-    assert!(w.settle_signed(id, &[pa.clone(), pb.clone()], &[pa.clone(), pb.clone()]));
+    w.refused(&id, &[pa.clone(), pa.clone()], Error::SamePersonTwice);
+    assert!(w.settle_signed(&id, &[pa.clone(), pb.clone()], &[pa.clone(), pb.clone()]));
     w.env.mock_all_auths();
     let again = w.app.try_settle(&id, &w.list(&[pa, pb]));
     assert_eq!(again, Err(Ok(Error::AlreadySettled)));
@@ -272,12 +272,12 @@ fn withdrawing_kills_every_copy_of_a_pledge() {
     assert_eq!(w.app.board(&id).len(), 1);
     w.app.withdraw(&id, &a);
     assert_eq!(w.app.board(&id).len(), 0);
-    w.refused(id, &[old.clone(), pb.clone()], Error::PledgeWithdrawn);
+    w.refused(&id, &[old.clone(), pb.clone()], Error::PledgeWithdrawn);
 
     let mut new = old;
     new.round = w.app.round(&id, &a);
     assert_eq!(new.round, 1);
-    assert!(w.settle_signed(id, &[new.clone(), pb.clone()], &[new, pb]));
+    assert!(w.settle_signed(&id, &[new.clone(), pb.clone()], &[new, pb]));
 }
 
 #[test]
@@ -286,9 +286,9 @@ fn nothing_settles_from_the_deadline_on() {
     let id = w.open(100);
     let group = [w.pledge(&w.person(200), 200, 1)];
     w.env.ledger().set_timestamp(NOW + 1000);
-    w.refused(id, &group, Error::DeadlinePassed);
+    w.refused(&id, &group, Error::DeadlinePassed);
     w.env.ledger().set_timestamp(NOW + 999);
-    assert!(w.settle_signed(id, &group, &group));
+    assert!(w.settle_signed(&id, &group, &group));
 }
 
 #[test]
@@ -297,11 +297,11 @@ fn pledges_must_be_sorted_and_positive() {
     let id = w.open(300);
     let (a, b) = (w.person(200), w.person(200));
     let mixed = [w.pledge(&a, 200, 1), w.pledge(&b, 150, 1)];
-    w.refused(id, &mixed, Error::NotSorted);
+    w.refused(&id, &mixed, Error::NotSorted);
     let zero = [w.pledge(&a, 0, 1)];
-    w.refused(id, &zero, Error::NotSorted);
+    w.refused(&id, &zero, Error::NotSorted);
     let below = [w.pledge(&a, -5, 1)];
-    w.refused(id, &below, Error::NotSorted);
+    w.refused(&id, &below, Error::NotSorted);
 }
 
 #[test]
@@ -320,10 +320,14 @@ fn plans_that_cannot_work_are_refused() {
     for bad in [free, late, nameless, circular] {
         assert_eq!(w.app.try_open(&bad), Err(Ok(Error::BadTerms)));
     }
-    assert_eq!(w.app.open(&good), 1);
-    assert_eq!(w.app.open(&good), 2);
-    assert_eq!(w.app.plan(&2), good);
-    assert_eq!(w.app.try_plan(&3), Err(Ok(Error::NoSuchPlan)));
+    let id = w.app.open(&good);
+    assert_eq!(w.app.plan(&id), good);
+    assert_eq!(w.app.try_open(&good), Err(Ok(Error::AlreadyOpen)));
+    let mut other = good;
+    other.goal += 1;
+    assert_ne!(w.app.open(&other), id);
+    let unknown = BytesN::from_array(&w.env, &[7; 32]);
+    assert_eq!(w.app.try_plan(&unknown), Err(Ok(Error::NoSuchPlan)));
 }
 
 #[test]

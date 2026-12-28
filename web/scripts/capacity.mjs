@@ -5,10 +5,10 @@ import * as onlyif from '../src/onlyif.js';
 
 const [organiser, payee] = await accounts(2);
 const contract = process.argv[2] ?? (await deploy(organiser)).contract;
-const all = await crowd(organiser, 100, '20');
+const { keys: all } = await crowd(organiser, 100, '20');
 const deadline = Math.floor(Date.now() / 1000) + 1800;
 const until = await onlyif.ledgerAt(deadline);
-const { value: id } = await onlyif.openPlan({ contract, title: 'How many fit', organiser, payee: payee.publicKey(), goal: xlm(10), deadline });
+const { id } = await onlyif.openPlan({ contract, title: 'How many fit', organiser, payee: payee.publicKey(), goal: xlm(10), deadline });
 const slips = await Promise.all(all.map((signer) => onlyif.signPledge({ contract, token: onlyif.XLM, id, cap: xlm(12), signer, until })));
 
 const attempt = async (n) => {

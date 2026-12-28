@@ -14,7 +14,7 @@ mod test;
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token::TokenClient,
-    Address, Bytes, Env, IntoVal, Map, String, Vec,
+    xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, Map, String, Vec,
 };
 
 /// Longest list of named people one pledge can depend on.
@@ -25,33 +25,39 @@ const MAX_BOARD: u32 = 100;
 /// Longest signed pledge the board stores, in bytes.
 const MAX_SLIP: u32 = 2048;
 const MAX_TITLE: u32 = 120;
+
+pub type PlanId = BytesN<32>;
 /// Seconds per ledger, rounded down so storage outlives the deadline.
 const LEDGER_SECONDS: u64 = 4;
 
+/// Numbered from 101, because a token's own errors (1 to 13) come out of the
+/// same call and must not be mistaken for these.
 #[contracterror]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     /// The plan or the pledge has terms that can't work.
-    BadTerms = 1,
-    NoSuchPlan = 2,
-    AlreadySettled = 3,
-    DeadlinePassed = 4,
+    BadTerms = 101,
+    NoSuchPlan = 102,
+    AlreadySettled = 103,
+    DeadlinePassed = 104,
     /// Pledges must be listed from the smallest cap to the largest.
-    NotSorted = 5,
-    SamePersonTwice = 6,
+    NotSorted = 105,
+    SamePersonTwice = 106,
     /// Someone wanted more people to take part.
-    TooFewPeople = 7,
+    TooFewPeople = 107,
     /// Someone's pledge depends on a person who isn't in the group.
-    PersonMissing = 8,
+    PersonMissing = 108,
     /// The caps don't add up to the goal.
-    GoalNotReached = 9,
+    GoalNotReached = 109,
     /// The person withdrew this pledge.
-    PledgeWithdrawn = 10,
-    BoardFull = 11,
+    PledgeWithdrawn = 110,
+    BoardFull = 111,
+    /// This exact plan exists already.
+    AlreadyOpen = 112,
 }
 
-/// What the group is paying for. It never changes after `open`, so a signature
-/// that names the plan's number covers all of this.
+/// What the group is paying for. A plan is identified by the hash of these
+/// fields, so a signature that names a plan covers all of them.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Plan {
@@ -79,24 +85,23 @@ pub struct Pledge {
 
 #[contracttype]
 enum Key {
-    Plans,
-    Plan(u64),
-    Settled(u64),
-    Round(u64, Address),
-    Board(u64),
-    Slip(u64, Address),
+    Plan(PlanId),
+    Settled(PlanId),
+    Round(PlanId, Address),
+    Board(PlanId),
+    Slip(PlanId, Address),
 }
 
 #[contractevent]
 pub struct Opened {
     #[topic]
-    pub id: u64,
+    pub id: PlanId,
 }
 
 #[contractevent]
 pub struct Withdrawn {
     #[topic]
-    pub id: u64,
+    pub id: PlanId,
     pub who: Address,
 }
 
@@ -106,7 +111,7 @@ pub struct Withdrawn {
 #[contractevent]
 pub struct Settled {
     #[topic]
-    pub id: u64,
+    pub id: PlanId,
     pub people: u32,
 }
 
@@ -115,8 +120,11 @@ pub struct OnlyIf;
 
 #[contractimpl]
 impl OnlyIf {
-    /// Starts a plan and returns its number.
-    pub fn open(env: Env, plan: Plan) -> Result<u64, Error> {
+    /// Starts a plan and returns its identifier.
+    ///
+    /// The identifier is a hash and not a counter, so any number of plans can
+    /// start in the same ledger without getting in each other's way.
+    pub fn open(env: Env, plan: Plan) -> Result<PlanId, Error> {
         plan.organiser.require_auth();
         let title = plan.title.len();
         if plan.goal <= 0
@@ -127,13 +135,17 @@ impl OnlyIf {
         {
             return Err(Error::BadTerms);
         }
-        let store = env.storage().instance();
-        let id: u64 = store.get(&Key::Plans).unwrap_or(0) + 1;
-        store.set(&Key::Plans, &id);
-        store.extend_ttl(env.storage().max_ttl() / 2, env.storage().max_ttl());
-        env.storage().persistent().set(&Key::Plan(id), &plan);
-        keep_until(&env, &Key::Plan(id), plan.deadline);
-        Opened { id }.publish(&env);
+        let id: PlanId = env.crypto().sha256(&plan.clone().to_xdr(&env)).into();
+        let key = Key::Plan(id.clone());
+        let store = env.storage().persistent();
+        if store.has(&key) {
+            return Err(Error::AlreadyOpen);
+        }
+        let max = env.storage().max_ttl();
+        env.storage().instance().extend_ttl(max / 2, max);
+        store.set(&key, &plan);
+        keep_until(&env, &key, plan.deadline);
+        Opened { id: id.clone() }.publish(&env);
         Ok(id)
     }
 
@@ -142,10 +154,10 @@ impl OnlyIf {
     ///
     /// Anyone can call this. What protects people is that each of them signed
     /// their own terms, and that every condition is checked here.
-    pub fn settle(env: Env, id: u64, pledges: Vec<Pledge>) -> Result<Vec<i128>, Error> {
-        let plan = Self::plan(env.clone(), id)?;
+    pub fn settle(env: Env, id: PlanId, pledges: Vec<Pledge>) -> Result<Vec<i128>, Error> {
+        let plan = Self::plan(env.clone(), id.clone())?;
         let store = env.storage().persistent();
-        if store.has(&Key::Settled(id)) {
+        if store.has(&Key::Settled(id.clone())) {
             return Err(Error::AlreadySettled);
         }
         if env.ledger().timestamp() >= plan.deadline {
@@ -176,15 +188,15 @@ impl OnlyIf {
             if p.needs.iter().any(|n| !people.contains_key(n)) {
                 return Err(Error::PersonMissing);
             }
-            if p.round != Self::round(env.clone(), id, p.who) {
+            if p.round != Self::round(env.clone(), id.clone(), p.who) {
                 return Err(Error::PledgeWithdrawn);
             }
         }
         let shares = split::split(&env, plan.goal, &caps).ok_or(Error::GoalNotReached)?;
 
         // Marked first, so a hostile token can't call back in and settle twice.
-        store.set(&Key::Settled(id), &env.ledger().sequence());
-        keep_until(&env, &Key::Settled(id), plan.deadline);
+        store.set(&Key::Settled(id.clone()), &env.ledger().sequence());
+        keep_until(&env, &Key::Settled(id.clone()), plan.deadline);
 
         // Each signature covers an exact transfer of the person's cap, because
         // nobody can know their final share when they sign. The unused part goes
@@ -193,7 +205,7 @@ impl OnlyIf {
         let token = TokenClient::new(&env, &plan.token);
         for p in pledges.iter() {
             p.who.require_auth_for_args(
-                (id, p.cap, p.min_people, p.needs.clone(), p.round).into_val(&env),
+                (id.clone(), p.cap, p.min_people, p.needs.clone(), p.round).into_val(&env),
             );
             token.transfer(&p.who, &here, &p.cap);
         }
@@ -214,16 +226,16 @@ impl OnlyIf {
 
     /// Cancels every pledge `who` has signed for this plan so far, including
     /// copies that other people kept. They can sign a new one afterwards.
-    pub fn withdraw(env: Env, id: u64, who: Address) -> Result<(), Error> {
+    pub fn withdraw(env: Env, id: PlanId, who: Address) -> Result<(), Error> {
         who.require_auth();
-        let plan = Self::plan(env.clone(), id)?;
-        let key = Key::Round(id, who.clone());
-        let next = Self::round(env.clone(), id, who.clone()) + 1;
+        let plan = Self::plan(env.clone(), id.clone())?;
+        let key = Key::Round(id.clone(), who.clone());
+        let next = Self::round(env.clone(), id.clone(), who.clone()) + 1;
         env.storage().persistent().set(&key, &next);
         keep_until(&env, &key, plan.deadline);
         env.storage()
             .temporary()
-            .remove(&Key::Slip(id, who.clone()));
+            .remove(&Key::Slip(id.clone(), who.clone()));
         Withdrawn { id, who }.publish(&env);
         Ok(())
     }
@@ -231,9 +243,9 @@ impl OnlyIf {
     /// Puts a signed pledge on the plan's public board, so the group needs no
     /// server to find each other. The board is only a mailbox: `settle` never
     /// reads it, and trusts nothing but the signatures.
-    pub fn post(env: Env, id: u64, who: Address, slip: Bytes) -> Result<(), Error> {
+    pub fn post(env: Env, id: PlanId, who: Address, slip: Bytes) -> Result<(), Error> {
         who.require_auth();
-        let plan = Self::plan(env.clone(), id)?;
+        let plan = Self::plan(env.clone(), id.clone())?;
         if env.ledger().timestamp() >= plan.deadline {
             return Err(Error::DeadlinePassed);
         }
@@ -242,14 +254,14 @@ impl OnlyIf {
         }
         let store = env.storage().temporary();
         let ttl = ledgers_until(&env, plan.deadline);
-        let mut names: Vec<Address> = store.get(&Key::Board(id)).unwrap_or(Vec::new(&env));
+        let mut names: Vec<Address> = store.get(&Key::Board(id.clone())).unwrap_or(Vec::new(&env));
         if !names.contains(&who) {
             if names.len() >= MAX_BOARD {
                 return Err(Error::BoardFull);
             }
             names.push_back(who.clone());
-            store.set(&Key::Board(id), &names);
-            store.extend_ttl(&Key::Board(id), ttl, ttl);
+            store.set(&Key::Board(id.clone()), &names);
+            store.extend_ttl(&Key::Board(id.clone()), ttl, ttl);
         }
         let key = Key::Slip(id, who);
         store.set(&key, &slip);
@@ -258,30 +270,30 @@ impl OnlyIf {
     }
 
     /// The signed pledges on a plan's board.
-    pub fn board(env: Env, id: u64) -> Vec<Bytes> {
+    pub fn board(env: Env, id: PlanId) -> Vec<Bytes> {
         let store = env.storage().temporary();
-        let names: Vec<Address> = store.get(&Key::Board(id)).unwrap_or(Vec::new(&env));
+        let names: Vec<Address> = store.get(&Key::Board(id.clone())).unwrap_or(Vec::new(&env));
         let mut slips = Vec::new(&env);
         for who in names.iter() {
-            if let Some(slip) = store.get(&Key::Slip(id, who)) {
+            if let Some(slip) = store.get(&Key::Slip(id.clone(), who)) {
                 slips.push_back(slip);
             }
         }
         slips
     }
 
-    pub fn plan(env: Env, id: u64) -> Result<Plan, Error> {
+    pub fn plan(env: Env, id: PlanId) -> Result<Plan, Error> {
         let plan = env.storage().persistent().get(&Key::Plan(id));
         plan.ok_or(Error::NoSuchPlan)
     }
 
     /// The ledger the plan was settled in, if it was.
-    pub fn settled(env: Env, id: u64) -> Option<u32> {
-        env.storage().persistent().get(&Key::Settled(id))
+    pub fn settled(env: Env, id: PlanId) -> Option<u32> {
+        env.storage().persistent().get(&Key::Settled(id.clone()))
     }
 
     /// The round `who` must sign for. It goes up each time they withdraw.
-    pub fn round(env: Env, id: u64, who: Address) -> u32 {
+    pub fn round(env: Env, id: PlanId, who: Address) -> u32 {
         let round = env.storage().persistent().get(&Key::Round(id, who));
         round.unwrap_or(0)
     }

@@ -1,0 +1,272 @@
+// The guided demo: five neighbours have signed, and the visitor is the one
+// person missing. Every step is a real testnet transaction or a real refusal.
+import { Keypair } from '@stellar/stellar-sdk';
+import { crowd, fund, pay } from './accounts.js';
+import { building, flatsFor } from './building.js';
+import { CONTRACT as contract } from './config.js';
+import { findGroup } from './group.js';
+import * as onlyif from './onlyif.js';
+import { h, money, show, terms, txLink, whyOut } from './ui.js';
+
+const X = 10_000_000n;
+const GOAL = 900n * X;
+const token = onlyif.XLM;
+const NAMES = ['Ana', 'Ben', 'Cleo', 'Dan', 'Eva'];
+const TERMS = [
+  { cap: 250n * X, minPeople: 5, needs: [] },
+  { cap: 200n * X, minPeople: 1, needs: ['Ana'] },
+  { cap: 150n * X, minPeople: 6, needs: [] },
+  { cap: 100n * X, minPeople: 1, needs: [] },
+  { cap: 200n * X, minPeople: 1, needs: ['Cleo'] },
+];
+
+export function demo() {
+  const block = building(6);
+  const steps = h('div', { class: 'steps' });
+  const el = h('div', { class: 'stage' }, block.el, steps);
+  const world = {};
+  const nameOf = (who) => world.names?.get(who) ?? who;
+
+  const step = (...kids) => {
+    const box = h('section', { class: 'step' }, kids);
+    steps.append(box);
+    if (steps.children.length > 1) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return box;
+  };
+
+  /** Shows the block as it would look with these pledges. */
+  function look(pledges) {
+    const result = findGroup(GOAL, pledges);
+    block.update(flatsFor(pledges, result, nameOf), {
+      text: result.ready ? 'Everyone’s conditions hold' : 'Lift out of order',
+    });
+    return result;
+  }
+
+  /** A button that runs something on the network and reports what happened. */
+  function action(label, busy, run, cls = '') {
+    const status = h('div', { class: 'status', role: 'status' });
+    const button = h('button', { class: cls, onclick: async () => {
+      button.disabled = true;
+      status.replaceChildren(h('p', { class: 'busy' }, busy));
+      try {
+        const kids = await run((text) => status.replaceChildren(h('p', { class: 'busy' }, text)));
+        status.replaceChildren(...[kids ?? []].flat());
+      } catch (e) {
+        console.error(e);
+        status.replaceChildren(h('p', { class: 'bad' }, e.message || 'Something went wrong. Please try again.'));
+        button.disabled = false;
+      }
+    } }, label);
+    return { button, status };
+  }
+
+  const verdict = (e) => h('div', { class: 'refusal' },
+    h('strong', {}, 'The contract said no.'), ` ${e.message} `,
+    h('span', { class: 'code' }, e.code ? `Contract error ${e.code}.` : 'The signature doesn’t match the terms.'), ' Nobody was charged.');
+
+  // ---- opening ----
+
+  const names = [...NAMES, 'You'];
+  const preview = TERMS.map((t, i) => ({ who: NAMES[i], ...t }));
+  look(preview);
+
+  const start = action('Bring in the neighbours', 'Making test accounts…', async (say) => {
+    world.bank = await fund(Keypair.random());
+    const { keys } = await crowd(world.bank, 7, '1200');
+    world.people = keys;
+    world.firm = keys[6].publicKey();
+    world.names = new Map(names.map((n, i) => [keys[i].publicKey(), n]));
+    say('Writing the plan on the ledger…');
+    Object.assign(world, await makePlan('New lift'));
+    start.button.remove();
+    meet();
+    return h('p', {}, 'The plan is on Stellar’s test network. ', txLink(world.planHash));
+  }, 'main');
+
+  step(
+    h('h1', {}, 'Everyone pays, or nobody does.'),
+    h('p', { class: 'lead' }, `The lift is broken and the repair costs ${money(GOAL)}. Five neighbours would pay, each on their own conditions. You live here too.`),
+    h('p', {}, 'Nobody hands over money first, and nobody has to hold it. Each person signs what they’d agree to. When it all fits, one transaction charges everyone at once.'),
+    start.button, start.status,
+    h('p', { class: 'small' }, 'This runs on Stellar’s test network with test money. No wallet or sign-up.'),
+  );
+
+  async function makePlan(title) {
+    const deadline = Math.floor(Date.now() / 1000) + 3600;
+    const opened = await onlyif.openPlan({ contract, title, organiser: world.bank, payee: world.firm, goal: GOAL, deadline });
+    const until = await onlyif.ledgerAt(deadline);
+    const { id } = opened;
+    const slips = await Promise.all(TERMS.map((t, i) => sign(id, until, i, t)));
+    return { id, until, planHash: opened.hash, slips };
+  }
+
+  const keyOf = (name) => world.people[names.indexOf(name)].publicKey();
+  const sign = async (id, until, i, t) => onlyif.readPledge(await onlyif.signPledge({
+    contract, token, id, until, signer: world.people[i], cap: t.cap, minPeople: t.minPeople, needs: t.needs.map(keyOf),
+  }));
+  const settle = (slips, id = world.id) => onlyif.settle({ contract, id, slips, payer: world.bank });
+
+  // ---- five signatures, nothing works ----
+
+  function meet() {
+    // Everyone starts open, so you see the shutters fall one after another.
+    const result = findGroup(GOAL, world.slips);
+    block.update(flatsFor(world.slips, { group: world.slips, out: [] }, nameOf), { text: 'Five signatures in' });
+    setTimeout(() => look(world.slips), 1200);
+    const all = world.slips.reduce((s, p) => s + p.cap, 0n);
+    const join = h('button', { class: 'main', onclick: () => { join.remove(); you(); } }, 'Add my signature');
+    const early = action('Try to charge them anyway', 'Asking the contract…', async () => {
+      try { await settle(world.slips); } catch (e) {
+        if (!(e instanceof onlyif.Refused)) throw e;
+        return verdict(e);
+      }
+      throw new Error('That should not have worked.');
+    });
+    step(
+      h('h2', {}, 'Five have signed, and it still doesn’t work'),
+      h('ul', { class: 'terms' }, world.slips.map((p) => h('li', {}, h('strong', {}, nameOf(p.who)), ` ${terms(p, nameOf)}`))),
+      h('p', {}, `Together they’d cover ${money(all)}. But look at the building:`),
+      h('ol', { class: 'chain' }, result.out.map((o) => h('li', {}, whyOut(o, nameOf)))),
+      h('div', { class: 'row' }, join, early.button), early.status,
+    );
+  }
+
+  // ---- the visitor's own terms ----
+
+  function you() {
+    const cap = h('input', { type: 'range', min: 20, max: 400, step: 10, value: 200, id: 'cap' });
+    const capOut = h('output', { for: 'cap' });
+    const min = h('select', { id: 'min' }, [1, 2, 3, 4, 5, 6, 7].map((n) => h('option', { value: n }, n === 1 ? 'any number of people' : `at least ${n} people`)));
+    const needs = h('select', { id: 'needs' }, h('option', { value: '' }, 'nobody in particular'), NAMES.map((n) => h('option', { value: n }, n)));
+    const hint = h('p', { class: 'hint', role: 'status' });
+    const mine = () => ({ cap: BigInt(cap.value) * X, minPeople: Number(min.value), needs: needs.value ? [needs.value] : [] });
+
+    const refresh = () => {
+      const t = mine();
+      capOut.textContent = money(t.cap);
+      const r = look([...world.slips, { who: world.people[5].publicKey(), ...t, needs: t.needs.map(keyOf) }]);
+      const me = r.group.findIndex((g) => nameOf(g.who) === 'You');
+      hint.textContent = r.ready && me >= 0
+        ? `That does it. ${r.group.length} people, and you’d pay ${money(r.shares[me])}.`
+        : r.group.length === 6 ? `Everyone would be in, but it’s ${money(r.short)} short.`
+          : 'With these conditions it still doesn’t fit together.';
+      hint.classList.toggle('good', r.ready && me >= 0);
+      return r;
+    };
+    [cap, min, needs].forEach((x) => x.addEventListener('input', refresh));
+
+    const signIt = action('Sign my pledge', 'Signing…', async () => {
+      const pledge = await sign(world.id, world.until, 5, mine());
+      world.all = [...world.slips, pledge];
+      const r = look(world.all);
+      if (!r.ready) {
+        signIt.button.disabled = false;
+        return h('p', {}, 'Signed, and the money is still in your account. It just can’t go ahead yet. Change your terms and sign again.');
+      }
+      [cap, min, needs].forEach((x) => { x.disabled = true; });
+      signIt.button.remove();
+      finish(r);
+      return h('p', {}, 'Signed. That sent nothing and cost nothing: it’s only a signature, made in your browser.');
+    }, 'main');
+
+    step(
+      h('h2', {}, 'You’re the one who’s missing'),
+      h('div', { class: 'form' },
+        h('label', { for: 'cap' }, 'I’m in for up to ', capOut), cap,
+        h('label', { for: 'min' }, 'only if'), min,
+        h('label', { for: 'needs' }, 'and only with'), needs),
+      hint, signIt.button, signIt.status,
+    );
+    refresh();
+  }
+
+  // ---- everyone pays ----
+
+  function finish(result) {
+    const go = action('Settle for everyone', 'One transaction, six people…', async () => {
+      const done = await settle(world.all);
+      const paid = new Map(result.group.map((p, i) => [p.who, done.value[i]]));
+      block.update(world.all.map((p, i) => ({ name: nameOf(p.who), state: 'paid', paid: paid.get(p.who), order: i })), { paid: true, text: 'Lift repaired' });
+      go.button.remove();
+      again();
+      return [
+        h('table', {},
+          h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Said up to'), h('th', {}, 'Paid'))),
+          h('tbody', {}, world.all.map((p) => h('tr', {}, h('th', { scope: 'row' }, nameOf(p.who)), h('td', {}, show(p.cap)), h('td', {}, show(paid.get(p.who)))))),
+          h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Lift company'), h('td', {}, ''), h('td', {}, `+${show(GOAL)}`)))),
+        h('p', {}, 'Six signatures, six payments and one transaction. The contract held the money only while that transaction ran. ', txLink(done.hash)),
+      ];
+    }, 'main');
+    step(
+      h('h2', {}, 'Every shutter is up'),
+      h('p', {}, 'All six sets of conditions hold. Anyone can press the button now, because nobody can be charged beyond what they signed.'),
+      go.button, go.status,
+    );
+  }
+
+  // ---- attacks ----
+
+  function again() {
+    const trial = (title, busy, run) => {
+      const a = action(title, busy, run);
+      return h('li', {}, a.button, a.status);
+    };
+    const fresh = async (say) => {
+      say('Starting a second plan with the same six people…');
+      const plan = await makePlan('Second try');
+      plan.all = [...plan.slips, await sign(plan.id, plan.until, 5, { cap: 200n * X, minPeople: 1, needs: [] })];
+      return plan;
+    };
+    step(
+      h('h2', {}, 'Now try to cheat'),
+      h('p', {}, 'Each one starts a new plan with six signed pledges, then breaks something.'),
+      h('ul', { class: 'trials' },
+        trial('Ben spends his money after signing', 'Setting up…', async (say) => {
+          const plan = await fresh(say);
+          const tx = await onlyif.prepare(onlyif.settlement({ contract, id: plan.id, slips: plan.all, payer: world.bank }));
+          say('The settlement is ready to send. Ben empties his account…');
+          const ben = world.people[1];
+          const left = await onlyif.getMoney(token, ben.publicKey());
+          const spent = String(Number(left - 20n * X) / 1e7);
+          await pay(ben, world.firm, spent);
+          const ana = await onlyif.getMoney(token, keyOf('Ana'));
+          say('Sending the settlement…');
+          try { await onlyif.submit(tx); } catch (e) {
+            if (!e.hash) throw e;
+            // Ben gets his money back, so the other two tricks start fresh.
+            await pay(world.people[6], ben.publicKey(), spent);
+            const same = ana === await onlyif.getMoney(token, keyOf('Ana'));
+            return h('div', { class: 'refusal' }, h('strong', {}, 'The whole transaction failed.'),
+              same ? ' Ben couldn’t pay, so nobody did. Ana still has every coin. ' : ' ', txLink(e.hash, 'See it fail on the ledger'));
+          }
+          throw new Error('That should have failed.');
+        }),
+        trial('Someone raises Dan’s limit', 'Setting up…', async (say) => {
+          const plan = await fresh(say);
+          say('Changing Dan’s 100 to 200…');
+          const forged = plan.all.map((p) => nameOf(p.who) === 'Dan' ? { ...p, cap: 200n * X } : p);
+          return expectNo(() => settle(forged, plan.id));
+        }),
+        trial('Eva changes her mind', 'Setting up…', async (say) => {
+          const plan = await fresh(say);
+          say('Eva withdraws…');
+          const gone = await onlyif.withdraw({ contract, id: plan.id, signer: world.people[4] });
+          say('Trying to use her old signature…');
+          const no = await expectNo(() => settle(plan.all, plan.id));
+          return [no, h('p', {}, txLink(gone.hash, 'See Eva withdraw'))];
+        })),
+      h('p', {}, h('a', { class: 'button', href: '#/new' }, 'Start a plan with real people')),
+    );
+  }
+
+  async function expectNo(run) {
+    try { await run(); } catch (e) {
+      if (e instanceof onlyif.Refused) return verdict(e);
+      throw e;
+    }
+    throw new Error('That should not have worked.');
+  }
+
+  return { el };
+}

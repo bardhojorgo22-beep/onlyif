@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { findGroup, split } from '../src/group.js';
+
+const p = (who, cap, minPeople = 1, needs = []) => ({ who, cap: BigInt(cap), minPeople, needs });
+const names = (r) => r.group.map((x) => x.who).sort().join('');
+
+test('an equal split, except for people at their cap', () => {
+  assert.deepEqual(split(300n, [100n, 100n, 100n]), [100n, 100n, 100n]);
+  assert.deepEqual(split(300n, [40n, 150n, 200n]), [40n, 130n, 130n]);
+  assert.deepEqual(split(10n, [9n, 9n, 9n]), [3n, 3n, 4n]);
+  assert.equal(split(300n, [100n, 199n]), null);
+});
+
+test('one missing person can bring the whole group down, and bring it back', () => {
+  const five = [p('A', 250, 5), p('B', 200, 1, ['A']), p('C', 150, 6), p('D', 100), p('E', 200, 1, ['C', 'B'])];
+  const without = findGroup(900n, five);
+  assert.equal(without.ready, false);
+  assert.equal(names(without), 'D');
+  assert.deepEqual(without.out.map((o) => o.pledge.who).join(''), 'CEAB');
+  const together = findGroup(900n, [...five, p('F', 200)]);
+  assert.equal(together.ready, true);
+  assert.equal(names(together), 'ABCDEF');
+  assert.deepEqual(together.shares, [100n, 150n, 162n, 162n, 163n, 163n]);
+});
+
+test('says how much money is still missing', () => {
+  const r = findGroup(900n, [p('A', 100), p('B', 300)]);
+  assert.deepEqual([r.ready, r.short], [false, 500n]);
+  assert.equal(findGroup(900n, []).ready, false);
+});
+
+test('always finds the largest group: checked against every possible group', () => {
+  let seed = 7;
+  const rand = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  let ready = 0;
+  for (let round = 0; round < 3000; round++) {
+    const who = [...'ABCDEF'].slice(0, 2 + rand(5));
+    const all = who.map((w) => p(w, 1 + rand(30), 1 + rand(who.length + 1), who.filter((x) => x !== w && rand(6) === 0)));
+    const goal = BigInt(5 + rand(60));
+    let best = [];
+    for (let mask = 1; mask < 1 << all.length; mask++) {
+      const g = all.filter((_, i) => mask & (1 << i));
+      const has = new Set(g.map((x) => x.who));
+      const fine = g.every((x) => x.minPeople <= g.length && x.needs.every((n) => has.has(n)))
+        && g.reduce((s, x) => s + x.cap, 0n) >= goal;
+      if (fine && g.length > best.length) best = g;
+    }
+    const got = findGroup(goal, all);
+    assert.equal(got.ready, best.length > 0);
+    if (!got.ready) continue;
+    ready++;
+    assert.equal(names(got), best.map((x) => x.who).sort().join(''));
+    assert.equal(got.shares.reduce((a, b) => a + b), goal);
+    got.shares.forEach((s, i) => assert.ok(s <= got.group[i].cap));
+  }
+  assert.ok(ready > 300, `only ${ready} random cases could settle`);
+});

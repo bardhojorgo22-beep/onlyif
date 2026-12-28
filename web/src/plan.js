@@ -1,0 +1,288 @@
+// Real plans: one person starts it, others join from the link. There is no
+// server. Signed pledges travel on the plan's board inside the contract.
+import { Keypair, StrKey } from '@stellar/stellar-sdk';
+import { fund } from './accounts.js';
+import { building, flatsFor } from './building.js';
+import { CONTRACT as contract } from './config.js';
+import { findGroup } from './group.js';
+import * as onlyif from './onlyif.js';
+import { h, money, parseMoney, show, terms, txLink, whyOut } from './ui.js';
+
+const token = onlyif.XLM;
+const POLL_MS = 6000;
+/** What an account must keep on Stellar, plus room for fees. */
+const KEEP = 20_000_000n;
+
+/** This browser's testnet account. Made on first use and kept in the browser. */
+function myKey() {
+  const saved = localStorage.getItem('onlyif-key');
+  if (saved) return Keypair.fromSecret(saved);
+  const key = Keypair.random();
+  localStorage.setItem('onlyif-key', key.secret());
+  return key;
+}
+async function ready(key) {
+  const balance = await onlyif.getMoney(token, key.publicKey()).catch(() => 0n);
+  if (balance < KEEP) await fund(key);
+}
+
+const submitForm = (form, busy, run) => {
+  const status = h('div', { class: 'status', role: 'status' });
+  form.append(status);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = form.querySelector('button[type=submit]');
+    button.disabled = true;
+    status.replaceChildren(h('p', { class: 'busy' }, busy));
+    try {
+      await run((text) => status.replaceChildren(h('p', { class: 'busy' }, text)));
+      status.replaceChildren();
+    } catch (e) {
+      console.error(e);
+      status.replaceChildren(h('p', { class: 'bad' }, e.message));
+    }
+    button.disabled = false;
+  });
+  return form;
+};
+const need = (ok, message) => { if (!ok) throw new Error(message); };
+
+// ---- starting one ----------------------------------------------------------
+
+export function newPlan() {
+  const title = h('input', { id: 'title', maxlength: 60, required: true, placeholder: 'New boiler for the building' });
+  const goal = h('input', { id: 'goal', inputmode: 'decimal', required: true, placeholder: '900' });
+  const payee = h('input', { id: 'payee', placeholder: 'G… (leave empty for a new test account)', autocomplete: 'off', spellcheck: 'false' });
+  const time = h('select', { id: 'time' }, h('option', { value: 3600 }, 'an hour'), h('option', { value: 86400 }, 'a day'), h('option', { value: 604800 }, 'a week'));
+  const form = h('form', { class: 'form' },
+    h('label', { for: 'title' }, 'What is it for?'), title,
+    h('label', { for: 'goal' }, 'What does it cost, in test XLM?'), goal,
+    h('label', { for: 'payee' }, 'Who gets paid?'), payee,
+    h('label', { for: 'time' }, 'It has to come together within'), time,
+    h('button', { type: 'submit', class: 'main' }, 'Start the plan'));
+  submitForm(form, 'Starting…', async (say) => {
+    const amount = parseMoney(goal.value);
+    need(title.value.trim(), 'Give the plan a name.');
+    need(amount > 0n, 'Write the cost as a number, like 900 or 12.50.');
+    const to = payee.value.trim();
+    need(!to || StrKey.isValidEd25519PublicKey(to), 'That isn’t a Stellar address. It should start with G.');
+    const key = myKey();
+    say('Getting test money…');
+    await ready(key);
+    const receiver = to || (await fund(Keypair.random())).publicKey();
+    say('Writing the plan on the ledger…');
+    const opened = await onlyif.openPlan({
+      contract, title: title.value.trim(), organiser: key, payee: receiver, goal: amount,
+      deadline: Math.floor(Date.now() / 1000) + Number(time.value),
+    });
+    location.hash = `#/plan/${opened.id}`;
+  });
+  return { el: h('div', { class: 'page' },
+    h('h1', {}, 'Start a plan'),
+    h('p', { class: 'lead' }, 'Say what it costs, then send the link round. Everyone adds what they’d pay and on what conditions.'),
+    form,
+    h('p', { class: 'small' }, 'Test network only. Your browser makes a test account for you and keeps its key on this device.')) };
+}
+
+// ---- one plan --------------------------------------------------------------
+
+export function planPage(id) {
+  const el = h('div', { class: 'stage' }, h('p', { class: 'busy' }, 'Opening the plan…'));
+  let timer;
+  let gone = false;
+  run(el, id, () => gone, (t) => { timer = t; }).catch((e) => {
+    console.error(e);
+    el.replaceChildren(h('div', { class: 'page' }, h('h1', {}, 'This plan won’t open'), h('p', {}, e.message), h('a', { class: 'button', href: '#/new' }, 'Start a new one')));
+  });
+  return { el, leave() { gone = true; clearTimeout(timer); } };
+}
+
+async function run(el, id, isGone, setTimer) {
+  const plan = await onlyif.getPlan(contract, id);
+  const key = myKey();
+  const me = key.publicKey();
+  const deadline = Number(plan.deadline);
+  const names = new Map();
+  const nameOf = (who) => names.get(who) ?? `${who.slice(0, 4)}…${who.slice(-4)}`;
+  let block = building(6);
+  let size = 6;
+  const summary = h('section', { class: 'step', 'aria-live': 'polite' });
+  const mineBox = h('section', { class: 'step' });
+  const head = h('section', { class: 'step' },
+    h('h1', {}, plan.title),
+    h('p', { class: 'lead' }, `${money(plan.goal)}, shared by whoever joins. Nobody pays until everyone’s conditions are met.`),
+    h('p', {}, `Open until ${new Date(deadline * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`),
+    share());
+  const steps = h('div', { class: 'steps' }, head, summary, mineBox);
+  el.replaceChildren(block.el, steps);
+
+  function share() {
+    const button = h('button', { onclick: async () => {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+        await navigator.share({ title: plan.title, url: location.href }).catch(() => {});
+      } else {
+        await navigator.clipboard.writeText(location.href);
+        button.textContent = 'Link copied';
+        setTimeout(() => { button.textContent = 'Copy the link'; }, 2000);
+      }
+    } }, 'Copy the link');
+    return button;
+  }
+
+  // Checks that need the network are kept per pledge, and repeated before settling.
+  const vetted = new Map();
+  async function vet(p, again) {
+    const seen = vetted.get(p.slip);
+    if (seen !== undefined && !again) return seen;
+    const [round, balance] = await Promise.all([
+      onlyif.getRound(contract, id, p.who), onlyif.getMoney(token, p.who).catch(() => 0n)]);
+    const problem = round !== p.round ? 'withdrew' : balance < p.cap + KEEP ? 'doesn’t have the money right now' : null;
+    vetted.set(p.slip, problem);
+    return problem;
+  }
+
+  async function load(again = false) {
+    const [texts, latest] = await Promise.all([onlyif.getBoard(contract, id), onlyif.server.getLatestLedger()]);
+    const pledges = new Map();
+    for (const text of texts) {
+      try {
+        const { name, pledge } = JSON.parse(text);
+        const p = onlyif.readPledge(pledge);
+        if (p.until <= latest.sequence || !onlyif.isGenuine(p, { contract, token: plan.token, id })) continue;
+        names.set(p.who, String(name).slice(0, 24) || 'Someone');
+        pledges.set(p.who, p);
+      } catch { /* not a pledge: the board takes any text */ }
+    }
+    const people = [...pledges.values()];
+    const problems = await Promise.all(people.map((p) => vet(p, again)));
+    return { people, problems, able: people.filter((_, i) => !problems[i]) };
+  }
+
+  let shown = '';
+  async function refresh() {
+    const receipt = await onlyif.getReceipt(contract, id);
+    const { people, problems, able } = await load();
+    if (isGone()) return;
+    const result = findGroup(plan.goal, able);
+    const wanted = Math.max(6, people.length + (people.length % 2));
+    if (wanted !== size) { size = wanted; const next = building(size); block.el.replaceWith(next.el); block = next; }
+
+    const state = JSON.stringify([people.map((p) => p.slip), problems, receipt?.hash, Date.now() / 1000 >= deadline]);
+    if (state === shown) return;
+    shown = state;
+
+    if (receipt) return showPaid(receipt, people);
+    const flats = flatsFor(people, result, nameOf);
+    people.forEach((p, i) => { if (problems[i]) flats[i] = { ...flats[i], state: 'shut' }; });
+    block.update(flats, { text: result.ready ? 'Everyone’s conditions hold' : people.length ? 'Not yet' : 'Nobody has joined yet' });
+    if (Date.now() / 1000 >= deadline) {
+      summary.replaceChildren(h('h2', {}, 'Time ran out'), h('p', {}, 'It didn’t come together, so nobody paid anything.'));
+      mineBox.replaceChildren();
+      return;
+    }
+    showState(people, problems, result);
+    showMine(people);
+  }
+
+  function showPaid(receipt, people) {
+    const paid = [...receipt.paid].map(([who, share], i) => ({ name: nameOf(who), state: 'paid', paid: share, order: i }));
+    const left = people.filter((p) => !receipt.paid.has(p.who)).map((p) => ({ name: nameOf(p.who), state: 'shut', note: 'not charged' }));
+    block.update([...paid, ...left], { paid: true, text: 'Paid' });
+    summary.replaceChildren(
+      h('h2', {}, 'Paid, all at once'),
+      paid.length ? h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Paid'))),
+        h('tbody', {}, paid.map((p) => h('tr', {}, h('th', { scope: 'row' }, p.name), h('td', {}, show(p.paid)))))) : '',
+      h('p', {}, receipt.hash ? txLink(receipt.hash) : `Settled in ledger ${receipt.ledger}.`));
+    mineBox.replaceChildren();
+  }
+
+  function showState(people, problems, result) {
+    const status = h('div', { class: 'status', role: 'status' });
+    const tooMany = result.group.length > onlyif.MAX_GROUP;
+    const settle = h('button', { class: 'main', onclick: async () => {
+      settle.disabled = true;
+      status.replaceChildren(h('p', { class: 'busy' }, 'Checking everyone once more…'));
+      try {
+        await ready(key);
+        const now = findGroup(plan.goal, (await load(true)).able);
+        need(now.ready, 'Something changed a moment ago, and it doesn’t fit together any more.');
+        status.replaceChildren(h('p', { class: 'busy' }, 'Settling for everyone…'));
+        await onlyif.settle({ contract, id, slips: now.group, payer: key });
+      } catch (e) {
+        console.error(e);
+        status.replaceChildren(h('p', { class: 'bad' }, `${e.message} Nobody was charged.`));
+        settle.disabled = false;
+      }
+      shown = '';
+      await refresh().catch(console.error);
+    } }, 'Settle for everyone');
+
+    summary.replaceChildren(...(!people.length ? [h('h2', {}, 'Be the first to sign'), h('p', {}, 'Then send the link to the others.')] : [
+      h('h2', {}, result.ready ? `${result.group.length === 1 ? 'One person can' : `These ${result.group.length} people can`} go ahead` : 'It doesn’t fit together yet'),
+      h('ul', { class: 'terms' }, people.map((p, i) => h('li', {}, h('strong', {}, nameOf(p.who)), ` ${terms(p, nameOf)}`, problems[i] ? h('em', {}, ` (${problems[i]})`) : ''))),
+      result.ready
+        ? [h('p', {}, `Everyone’s conditions hold. Shares run from ${money(result.shares[0])} to ${money(result.shares.at(-1))}. Anyone can press this.`),
+          tooMany ? h('p', { class: 'bad' }, `More than ${onlyif.MAX_GROUP} people don’t fit in one Stellar transaction, so this group is too large to settle.`) : settle, status]
+        : [h('ol', { class: 'chain' }, result.out.map((o) => h('li', {}, whyOut(o, nameOf)))),
+          result.short > 0n && h('p', {}, `Those whose conditions hold are ${money(result.short)} short.`)],
+    ]).flat().filter(Boolean));
+  }
+
+  let editing = false;
+  function showMine(people) {
+    if (editing) return;
+    const old = people.find((p) => p.who === me);
+    const others = people.filter((p) => p.who !== me);
+    const name = h('input', { id: 'name', maxlength: 24, required: true, autocomplete: 'given-name', value: names.get(me) ?? localStorage.getItem('onlyif-name') ?? '' });
+    const cap = h('input', { id: 'cap', inputmode: 'decimal', required: true, value: old ? show(old.cap).replace(/,/g, '') : '' });
+    const min = h('input', { id: 'min', type: 'number', min: 1, max: onlyif.MAX_GROUP, value: old?.minPeople ?? 1 });
+    const boxes = others.slice(0, 20).map((p) => h('label', { class: 'pick' }, h('input', { type: 'checkbox', value: p.who, checked: old?.needs.includes(p.who) }), nameOf(p.who)));
+    const form = h('form', { class: 'form', oninput: () => { editing = true; } },
+      h('label', { for: 'name' }, 'Your name'), name,
+      h('label', { for: 'cap' }, 'I’m in for up to, in test XLM'), cap,
+      h('label', { for: 'min' }, 'only if this many people join, me included'), min,
+      boxes.length ? h('fieldset', {}, h('legend', {}, 'and only if they’re in'), boxes) : '',
+      h('button', { type: 'submit', class: 'main' }, old ? 'Replace my pledge' : 'Sign my pledge'));
+    submitForm(form, 'Signing…', async (say) => {
+      const amount = parseMoney(cap.value);
+      const needs = boxes.map((b) => b.firstChild).filter((c) => c.checked).map((c) => c.value);
+      need(name.value.trim(), 'Add your name so the others know who you are.');
+      need(amount > 0n, 'Write the amount as a number, like 150 or 12.50.');
+      need(needs.length <= 5, 'You can name up to five people.');
+      say('Getting your test account ready…');
+      await ready(key);
+      need(await onlyif.getMoney(token, me) >= amount + KEEP, 'Your test account doesn’t have that much.');
+      // An older signature would still work next to a new one, so cancel it first.
+      if (old) { say('Cancelling your old pledge…'); await onlyif.withdraw({ contract, id, signer: key }); }
+      const pledge = await onlyif.signPledge({
+        contract, token: plan.token, id, signer: key, cap: amount, minPeople: Number(min.value) || 1, needs,
+        round: await onlyif.getRound(contract, id, me), until: await onlyif.ledgerAt(deadline),
+      });
+      say('Putting it on the board…');
+      await onlyif.post({ contract, id, signer: key, text: JSON.stringify({ name: name.value.trim(), pledge }) });
+      localStorage.setItem('onlyif-name', name.value.trim());
+      editing = false;
+      shown = '';
+      await refresh();
+    });
+    const leave = old && h('button', { onclick: async () => {
+      leave.disabled = true;
+      leave.textContent = 'Withdrawing…';
+      await onlyif.withdraw({ contract, id, signer: key }).catch(console.error);
+      editing = false;
+      shown = '';
+      await refresh().catch(console.error);
+    } }, 'Withdraw');
+    mineBox.replaceChildren(...[
+      h('h2', {}, old ? 'You’re in' : 'Add your pledge'),
+      h('p', {}, old ? 'Your money is still in your account. You can change your mind until it’s settled.' : 'You sign what you’d agree to. Your money stays in your account until everything fits.'),
+      form, leave && h('p', { class: 'after' }, leave)].filter(Boolean));
+  }
+
+  const tick = async () => {
+    await refresh().catch((e) => console.warn('Could not refresh', e));
+    if (!isGone()) setTimer(setTimeout(tick, document.hidden ? POLL_MS * 5 : POLL_MS));
+  };
+  await tick();
+}

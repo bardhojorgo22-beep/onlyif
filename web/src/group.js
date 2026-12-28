@@ -28,7 +28,7 @@ const byCap = (a, b) => (a.cap < b.cap ? -1 : a.cap > b.cap ? 1 : a.who < b.who 
  * That is why there is exactly one largest group, whatever the order.
  *
  * Returns the group sorted by cap with each share, what is still missing, and
- * for everyone left out the reason.
+ * for everyone left out the reason and how many were still in at that point.
  */
 export function findGroup(goal, pledges) {
   let group = [...pledges].sort(byCap);
@@ -38,8 +38,8 @@ export function findGroup(goal, pledges) {
     const keep = [];
     for (const p of group) {
       const missing = p.needs.filter((n) => !names.has(n));
-      if (missing.length) out.push({ pledge: p, why: 'needs', missing });
-      else if (p.minPeople > group.length) out.push({ pledge: p, why: 'people', missing: p.minPeople - group.length });
+      if (missing.length) out.push({ pledge: p, why: 'needs', missing, size: group.length });
+      else if (p.minPeople > group.length) out.push({ pledge: p, why: 'people', missing: p.minPeople - group.length, size: group.length });
       else keep.push(p);
     }
     if (keep.length === group.length) break;
