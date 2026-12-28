@@ -152,3 +152,5 @@ thead th, tfoot :is(th, td), tbody th { font-weight: 600; }
   *, ::before { transition-duration: 1ms !important; transition-delay: 0ms !important; animation-duration: 3s !important; }
 }
 
+.templates { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 2rem; }
+.templates p { flex-basis: 100%; margin: 0; }

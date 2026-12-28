@@ -317,3 +317,13 @@ way to charge anyone more than they signed for. It did find these, now fixed:
 
 I replayed the first five and the slow clock in a browser, with a pretend wallet for the
 two about wallets. `npm run browser` has a fifth check now, for the shares and the clock.
+
+## 28 Dec, late night: the README on clean machines
+
+A GitHub workflow (`readme.yml`) now does what the README says inside plain `node:22` and
+`rust` containers, straight from a public clone. The first run, on Node 20, showed that
+the README was wrong: Stellar's SDK needs Node 22.12 or newer. Fixed. The same workflow
+runs gitleaks over every commit on every branch: no leaks found.
+
+"Start a plan" has three examples to start from: a building repair, a pitch booking and
+a group order.

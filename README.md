@@ -31,7 +31,7 @@ It's the same for a shared boiler, a minimum order from a supplier, a pitch that
 - **Spain:** 38% of apartment communities had members who hadn't paid, €1,601 million in all, [according to the property administrators' council](https://cgcafe.org/wp-content/uploads/2025/02/Badexcug-Comunidades-de-Propietarios_BCP_Nota-de-Prensa_05122024.pdf) (2017 data).
 - **Albania:** by law, lifts belong to all the owners together, and paying the administration fee late adds 30% of it per month ([Law 55/2025](https://qeverisjavendore.gov.al/wp-content/uploads/2025/08/ligj-2025-07-03-55.pdf), articles 6 and 33).
 
-**Who it's for:** anyone who has to get a small group to pay for one thing together, starting with the person who looks after an apartment building.
+**Who it's for first:** small groups that already hold stablecoins and share a bill, such as a remote team or a co-op. They have wallets and digital euros or dollars, so nothing else has to exist first. **Later:** neighbours like the ones above, once moving euros between a bank and Stellar is easy. Nobody uses it for real yet.
 
 ## All the transactions
 
@@ -87,11 +87,11 @@ This works on testnet today, but a real building couldn't use it yet.
 - **Getting euros in and out: missing.** Neighbours have bank accounts, and so does the lift company. They'd need a service that changes bank euros to EURC and back.
 - **An audit** of the contract, before any real money.
 
-Until then the likeliest first users are groups who already hold stablecoins, such as a co-op or a remote team splitting one bill.
+That's why the first users would be groups who already hold stablecoins: they can skip the third point.
 
 ## How to run it
 
-You need Node 20 or newer. There are no environment variables, keys or accounts to set up.
+You need Node 22.12 or newer. There are no environment variables, keys or accounts to set up.
 
 ```sh
 git clone https://github.com/bardhojorgo22-beep/onlyif
@@ -109,6 +109,7 @@ Open the address it prints. The site uses the contract above.
 | `npm run browser` | Clicks through the whole site in Chromium, Firefox and WebKit. Needs `npx playwright install` first. About 3 minutes. |
 | `npm run board` | Floods a plan's noticeboard with junk and clears it. About a minute. |
 | `npm run capacity` | Measures the largest group that fits in one transaction |
+| `npm run eurc` | Settles a plan in Circle's EURC on testnet. It prints an address, and someone has to get test EURC for it from [Circle's faucet](https://faucet.circle.com) first. |
 | `npm run deploy` | Puts your own copy of the contracts on testnet and points the site at it |
 
 The contract needs [Rust](https://rustup.rs). The compiled file is in the repo, and GitHub rebuilds it from this source on every push to check that it's the same. So this is only for checking or changing it:

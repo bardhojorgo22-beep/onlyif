@@ -55,7 +55,9 @@ const keyOf = async (page) => Keypair.fromSecret(await page.evaluate(() => local
 
 async function startPlan(browser, goal) {
   const ana = await visit(browser, 'computer', '/#/new');
-  await ana.fill('#title', 'Football pitch');
+  await press(ana, 'Pitch booking');
+  assert.equal(await ana.inputValue('#goal'), '80');
+  assert.equal(await ana.inputValue('#time'), '86400');
   await ana.fill('#goal', goal);
   await ana.selectOption('#from', 'now');
   await press(ana, 'Start the plan');

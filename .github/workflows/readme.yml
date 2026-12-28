@@ -10,14 +10,14 @@ permissions:
 jobs:
   site:
     runs-on: ubuntu-latest
-    container: node:20
+    container: node:22
     steps:
       - name: Run the commands from "How to run it"
         run: |
           curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/README.md" -o README.md
           sed -n '/^## How to run it/,$p' README.md | sed -n '/^```sh/,/^```/p;/^```$/q' | grep -v '^```' > steps.sh
           cat steps.sh
-          (bash -e steps.sh > site.log 2>&1 &)
+          (NO_COLOR=1 bash -e steps.sh > site.log 2>&1 &)
           for i in $(seq 60); do
             url=$(grep -oE 'http://localhost:[0-9]+' site.log | head -1 || true)
             if [ -n "$url" ] && curl -fs "$url" | grep '<title>'; then exit 0; fi
