@@ -23,7 +23,7 @@ const MAX_NEEDS: u32 = 5;
 /// pledges passed along by hand.
 const MAX_BOARD: u32 = 100;
 /// Longest signed pledge the board stores, in bytes.
-const MAX_SLIP: u32 = 2048;
+const MAX_SLIP: u32 = 1536;
 const MAX_TITLE: u32 = 120;
 
 pub type PlanId = BytesN<32>;
@@ -54,6 +54,8 @@ pub enum Error {
     BoardFull = 111,
     /// This exact plan exists already.
     AlreadyOpen = 112,
+    /// The plan gives people until `settle_from` to join.
+    TooEarly = 113,
 }
 
 /// What the group is paying for. A plan is identified by the hash of these
@@ -66,6 +68,10 @@ pub struct Plan {
     pub payee: Address,
     pub token: Address,
     pub goal: i128,
+    /// Unix time in seconds. Nothing can be settled before this moment, so the
+    /// first group that fits can't shut out people who are still deciding. Zero
+    /// means straight away.
+    pub settle_from: u64,
     /// Unix time in seconds. Nothing can be settled from this moment on.
     pub deadline: u64,
 }
@@ -129,6 +135,7 @@ impl OnlyIf {
         let title = plan.title.len();
         if plan.goal <= 0
             || plan.deadline <= env.ledger().timestamp()
+            || plan.settle_from >= plan.deadline
             || title == 0
             || title > MAX_TITLE
             || plan.payee == env.current_contract_address()
@@ -156,12 +163,16 @@ impl OnlyIf {
     /// their own terms, and that every condition is checked here.
     pub fn settle(env: Env, id: PlanId, pledges: Vec<Pledge>) -> Result<Vec<i128>, Error> {
         let plan = Self::plan(env.clone(), id.clone())?;
+        let now = env.ledger().timestamp();
+        if now < plan.settle_from {
+            return Err(Error::TooEarly);
+        }
+        if now >= plan.deadline {
+            return Err(Error::DeadlinePassed);
+        }
         let store = env.storage().persistent();
         if store.has(&Key::Settled(id.clone())) {
             return Err(Error::AlreadySettled);
-        }
-        if env.ledger().timestamp() >= plan.deadline {
-            return Err(Error::DeadlinePassed);
         }
 
         let mut people = Map::new(&env);
@@ -233,9 +244,7 @@ impl OnlyIf {
         let next = Self::round(env.clone(), id.clone(), who.clone()) + 1;
         env.storage().persistent().set(&key, &next);
         keep_until(&env, &key, plan.deadline);
-        env.storage()
-            .temporary()
-            .remove(&Key::Slip(id.clone(), who.clone()));
+        unlist(&env, &id, &Vec::from_array(&env, [who.clone()]));
         Withdrawn { id, who }.publish(&env);
         Ok(())
     }
@@ -254,7 +263,7 @@ impl OnlyIf {
         }
         let store = env.storage().temporary();
         let ttl = ledgers_until(&env, plan.deadline);
-        let mut names: Vec<Address> = store.get(&Key::Board(id.clone())).unwrap_or(Vec::new(&env));
+        let mut names = names(&env, &id);
         if !names.contains(&who) {
             if names.len() >= MAX_BOARD {
                 return Err(Error::BoardFull);
@@ -269,17 +278,26 @@ impl OnlyIf {
         Ok(())
     }
 
-    /// The signed pledges on a plan's board.
-    pub fn board(env: Env, id: PlanId) -> Vec<Bytes> {
+    /// Takes entries off the board, so the organiser can clear out junk that
+    /// uses up its places. It doesn't cancel anyone's pledge: a signature can
+    /// still reach the group another way.
+    pub fn remove(env: Env, id: PlanId, people: Vec<Address>) -> Result<(), Error> {
+        let plan = Self::plan(env.clone(), id.clone())?;
+        plan.organiser.require_auth();
+        unlist(&env, &id, &people);
+        Ok(())
+    }
+
+    /// Everything on a plan's board, with the account that put it there.
+    pub fn board(env: Env, id: PlanId) -> Vec<(Address, Bytes)> {
         let store = env.storage().temporary();
-        let names: Vec<Address> = store.get(&Key::Board(id.clone())).unwrap_or(Vec::new(&env));
-        let mut slips = Vec::new(&env);
-        for who in names.iter() {
-            if let Some(slip) = store.get(&Key::Slip(id.clone(), who)) {
-                slips.push_back(slip);
+        let mut entries = Vec::new(&env);
+        for who in names(&env, &id).iter() {
+            if let Some(slip) = store.get(&Key::Slip(id.clone(), who.clone())) {
+                entries.push_back((who, slip));
             }
         }
-        slips
+        entries
     }
 
     pub fn plan(env: Env, id: PlanId) -> Result<Plan, Error> {
@@ -296,6 +314,28 @@ impl OnlyIf {
     pub fn round(env: Env, id: PlanId, who: Address) -> u32 {
         let round = env.storage().persistent().get(&Key::Round(id, who));
         round.unwrap_or(0)
+    }
+}
+
+/// The accounts with an entry on a plan's board.
+fn names(env: &Env, id: &PlanId) -> Vec<Address> {
+    let names = env.storage().temporary().get(&Key::Board(id.clone()));
+    names.unwrap_or(Vec::new(env))
+}
+
+/// Removes entries from a board and frees their places.
+fn unlist(env: &Env, id: &PlanId, people: &Vec<Address>) {
+    let store = env.storage().temporary();
+    let mut names = names(env, id);
+    let before = names.len();
+    for who in people.iter() {
+        if let Some(at) = names.first_index_of(&who) {
+            names.remove(at);
+            store.remove(&Key::Slip(id.clone(), who));
+        }
+    }
+    if names.len() < before {
+        store.set(&Key::Board(id.clone()), &names);
     }
 }
 

@@ -13,7 +13,8 @@
     "prove": "node scripts/prove.mjs",
     "capacity": "node scripts/capacity.mjs",
     "deploy": "node scripts/deploy.mjs",
-    "start": "vite"
+    "start": "vite",
+    "board": "node scripts/board.mjs"
   },
   "dependencies": {
     "@fontsource-variable/familjen-grotesk": "^6.0.1",

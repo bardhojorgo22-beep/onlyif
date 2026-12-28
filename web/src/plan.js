@@ -64,12 +64,14 @@ export function newPlan() {
   const title = h('input', { id: 'title', maxlength: 60, required: true, placeholder: 'New boiler for the building' });
   const goal = h('input', { id: 'goal', inputmode: 'decimal', required: true, placeholder: '900' });
   const payee = h('input', { id: 'payee', placeholder: 'G… (leave empty for a new test account)', autocomplete: 'off', spellcheck: 'false' });
-  const time = h('select', { id: 'time' }, h('option', { value: 3600 }, 'an hour'), h('option', { value: 86400 }, 'a day'), h('option', { value: 604800 }, 'a week'));
+  const within = h('select', { id: 'time' }, h('option', { value: 600 }, 'ten minutes'), h('option', { value: 3600, selected: true }, 'an hour'), h('option', { value: 86400 }, 'a day'), h('option', { value: 604800 }, 'a week'));
+  const from = h('select', { id: 'from' }, h('option', { value: '2min' }, 'after two minutes, so others can join'), h('option', { value: 'half' }, 'after half of that time'), h('option', { value: 'now' }, 'as soon as it fits together'));
   const form = h('form', { class: 'form' },
     h('label', { for: 'title' }, 'What is it for?'), title,
     h('label', { for: 'goal' }, 'What does it cost, in test euros?'), goal,
     h('label', { for: 'payee' }, 'Who gets paid?'), payee,
-    h('label', { for: 'time' }, 'It has to come together within'), time,
+    h('label', { for: 'time' }, 'It has to come together within'), within,
+    h('label', { for: 'from' }, 'It can be settled'), from,
     h('button', { type: 'submit', class: 'main' }, 'Start the plan'));
   submitForm(form, 'Starting…', async (say) => {
     const amount = parseMoney(goal.value);
@@ -86,9 +88,12 @@ export function newPlan() {
     say('Getting test money…');
     const [receiver] = await Promise.all([to || testPayee(), ready(key)]);
     say('Writing the plan on the ledger…');
+    const now = Math.floor(Date.now() / 1000);
+    const length = Number(within.value);
     const opened = await onlyif.openPlan({
       contract, token, title: title.value.trim(), organiser: key, payee: receiver, goal: amount,
-      deadline: Math.floor(Date.now() / 1000) + Number(time.value),
+      settleFrom: { now: 0, '2min': now + 120, half: now + length / 2 }[from.value],
+      deadline: now + length,
     });
     location.hash = `#/plan/${opened.id}`;
   });
@@ -98,6 +103,8 @@ export function newPlan() {
     form,
     h('p', { class: 'small' }, 'Test network only. Your browser makes a test account for you and keeps its key on this device.')) };
 }
+
+const time = (unix) => new Date(unix * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
 // ---- one plan --------------------------------------------------------------
 
@@ -118,6 +125,8 @@ async function run(el, id, isGone, setTimer) {
   const key = myKey();
   const me = key.publicKey();
   const deadline = Number(plan.deadline);
+  const settleFrom = Number(plan.settle_from);
+  const clock = () => Date.now() / 1000;
   const names = new Map();
   const nameOf = (who) => names.get(who) ?? `${who.slice(0, 4)}…${who.slice(-4)}`;
   let block = building(6);
@@ -127,7 +136,7 @@ async function run(el, id, isGone, setTimer) {
   const head = h('section', { class: 'step' },
     h('h1', {}, plan.title),
     h('p', { class: 'lead' }, `${money(plan.goal)}, shared by whoever joins. Nobody pays until everyone’s conditions are met.`),
-    h('p', {}, `Open until ${new Date(deadline * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`),
+    h('p', {}, `Open until ${time(deadline)}.`),
     share());
   const steps = h('div', { class: 'steps' }, head, summary, mineBox);
   el.replaceChildren(block.el, steps);
@@ -158,32 +167,23 @@ async function run(el, id, isGone, setTimer) {
   }
 
   async function load(again = false) {
-    const [texts, latest] = await Promise.all([onlyif.getBoard(contract, id), onlyif.server.getLatestLedger()]);
-    const pledges = new Map();
-    for (const text of texts) {
-      try {
-        const { name, pledge } = JSON.parse(text);
-        const p = onlyif.readPledge(pledge);
-        if (p.until <= latest.sequence || !onlyif.isGenuine(p, { contract, token: plan.token, id })) continue;
-        names.set(p.who, String(name).slice(0, 24) || 'Someone');
-        pledges.set(p.who, p);
-      } catch { /* not a pledge: the board takes any text */ }
-    }
-    const people = [...pledges.values()];
+    const [entries, latest] = await Promise.all([onlyif.getBoard(contract, id), onlyif.server.getLatestLedger()]);
+    const { pledges: people, junk } = onlyif.sortBoard(entries, { contract, token, id, ledger: latest.sequence });
+    people.forEach((p) => names.set(p.who, p.name));
     const problems = await Promise.all(people.map((p) => vet(p, again)));
-    return { people, problems, able: people.filter((_, i) => !problems[i]) };
+    return { people, junk, problems, able: people.filter((_, i) => !problems[i]) };
   }
 
   let shown = '';
   async function refresh() {
     const receipt = await onlyif.getReceipt(contract, id);
-    const { people, problems, able } = await load();
+    const { people, junk, problems, able } = await load();
     if (isGone()) return;
     const result = findGroup(plan.goal, able);
     const wanted = Math.max(6, people.length + (people.length % 2));
     if (wanted !== size) { size = wanted; const next = building(size); block.el.replaceWith(next.el); block = next; }
 
-    const state = JSON.stringify([people.map((p) => p.slip), problems, receipt?.hash, Date.now() / 1000 >= deadline]);
+    const state = JSON.stringify([people.map((p) => p.slip), problems, junk.length, receipt?.hash, clock() >= deadline, clock() >= settleFrom]);
     if (state === shown) return;
     shown = state;
 
@@ -191,12 +191,12 @@ async function run(el, id, isGone, setTimer) {
     const flats = flatsFor(people, result, nameOf);
     people.forEach((p, i) => { if (problems[i]) flats[i] = { ...flats[i], state: 'shut' }; });
     block.update(flats, { text: result.ready ? 'Everyone’s conditions hold' : people.length ? 'Not yet' : 'Nobody has joined yet' });
-    if (Date.now() / 1000 >= deadline) {
+    if (clock() >= deadline) {
       summary.replaceChildren(h('h2', {}, 'Time ran out'), h('p', {}, 'It didn’t come together, so nobody paid anything.'));
       mineBox.replaceChildren();
       return;
     }
-    showState(people, problems, result);
+    showState(people, junk, problems, result);
     showMine(people);
   }
 
@@ -213,7 +213,20 @@ async function run(el, id, isGone, setTimer) {
     mineBox.replaceChildren();
   }
 
-  function showState(people, problems, result) {
+  /** The organiser's way to clear entries off the board. */
+  function removeButton(who, label) {
+    if (plan.organiser !== me) return null;
+    const button = h('button', { class: 'plain', onclick: async () => {
+      button.disabled = true;
+      button.textContent = 'Removing…';
+      await onlyif.remove({ contract, id, who, organiser: key }).catch(console.error);
+      shown = '';
+      await refresh().catch(console.error);
+    } }, label);
+    return button;
+  }
+
+  function showState(people, junk, problems, result) {
     const status = h('div', { class: 'status', role: 'status' });
     const tooMany = result.group.length > onlyif.MAX_GROUP;
     const settle = h('button', { class: 'main', onclick: async () => {
@@ -234,15 +247,17 @@ async function run(el, id, isGone, setTimer) {
       await refresh().catch(console.error);
     } }, 'Settle for everyone');
 
-    summary.replaceChildren(...(!people.length ? [h('h2', {}, 'Be the first to sign'), h('p', {}, 'Then send the link to the others.')] : [
+    summary.replaceChildren(...[!people.length ? [h('h2', {}, 'Be the first to sign'), h('p', {}, 'Then send the link to the others.')] : [
       h('h2', {}, result.ready ? `${result.group.length === 1 ? 'One person can' : `These ${result.group.length} people can`} go ahead` : 'It doesn’t fit together yet'),
-      h('ul', { class: 'terms' }, people.map((p, i) => h('li', {}, h('strong', {}, nameOf(p.who)), ` ${terms(p, nameOf)}`, problems[i] ? h('em', {}, ` (${problems[i]})`) : ''))),
+      h('ul', { class: 'terms' }, people.map((p, i) => h('li', {}, h('strong', {}, nameOf(p.who)), ` ${terms(p, nameOf)}`, problems[i] ? h('em', {}, ` (${problems[i]})`) : '', ' ', p.who !== me && removeButton([p.who], 'Remove')))),
       result.ready
-        ? [h('p', {}, `Everyone’s conditions hold. Shares run from ${money(result.shares[0])} to ${money(result.shares.at(-1))}. Anyone can press this.`),
-          tooMany ? h('p', { class: 'bad' }, `More than ${onlyif.MAX_GROUP} people don’t fit in one Stellar transaction, so this group is too large to settle.`) : settle, status]
+        ? [h('p', {}, `Everyone’s conditions hold. ${result.shares[0] === result.shares.at(-1) ? `Each pays ${money(result.shares[0])}.` : `Shares run from ${money(result.shares[0])} to ${money(result.shares.at(-1))}.`} ${clock() < settleFrom ? '' : 'Anyone can press this.'}`),
+          tooMany ? h('p', { class: 'bad' }, `More than ${onlyif.MAX_GROUP} people don’t fit in one Stellar transaction, so this group is too large to settle.`)
+            : clock() < settleFrom ? h('p', {}, h('strong', {}, `It can be settled from ${time(settleFrom)}.`), ' Until then more people can join, and that can only lower the price for the rest.')
+              : settle, status]
         : [h('ol', { class: 'chain' }, result.out.map((o) => h('li', {}, whyOut(o, nameOf)))),
           !result.out.length && h('p', {}, `Everyone’s conditions hold, but it’s ${money(result.short)} short.`)],
-    ]).flat().filter(Boolean));
+    ], junk.length && h('p', { class: 'small' }, `${junk.length === 1 ? 'One entry on the board isn’t a valid pledge and is' : `${junk.length} entries on the board aren’t valid pledges and are`} ignored. `, removeButton(junk, 'Clear them off'))].flat(2).filter(Boolean));
   }
 
   let editing = false;

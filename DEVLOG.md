@@ -93,3 +93,36 @@ at 30.
 
 `npm run prove` runs in euros too, and checks that signing cost the four people
 no network fee: their XLM balances don't change at all.
+
+## 28 Dec, evening: two problems found in review
+
+**The first group could lock others out.** `settle` took the first group that
+fitted, so someone could settle with three people while a fourth was still
+reading the plan, and the three paid more. A plan now has `settle_from`, and the
+contract refuses before it (error 113). Simulation catches that before anything
+is sent, so `npm run prove` also sends it anyway to put the refusal
+[on the ledger](https://stellar.expert/explorer/testnet/tx/4f7b4d3dd55f018e4d242986f25dc4f19d162981dd4df53bdcc2db70b4486adc).
+In the browser, two people were ready at €45 each. A third joined during the wait
+and all three paid €30.
+
+**The noticeboard could be filled with junk.** It has 100 places and takes any
+text. The organiser can now `remove` entries, and the site counts only entries
+that are genuine pledges for this plan, put there by the person who signed them.
+
+Testing that on testnet (`npm run board`) showed a third problem that I hadn't
+expected. With 20 accounts posting at once, most calls passed simulation and then
+[failed on the ledger](https://stellar.expert/explorer/testnet/tx/dbee874e20be5f80f0867433591a6664c63c472d0f1358dd933c83485cb2c7f8)
+with `resource_limit_exceeded`: each new name makes the board a little longer than
+the space the next call had reserved. Neighbours who all open the link at the same
+time would have hit it. Trying again wasn't enough, because about one call got
+through per ledger. `post` now reserves room for about 40 more names.
+
+```
+$ npm run board
+board: 1 real pledge (Ana), 99 junk, 1 turned away because it was full
+cleared in one transaction: https://stellar.expert/explorer/testnet/tx/3d416f6425794990c6f612e8c45200781f31e0599df1ef4686c3b5d9866c7139
+board: 1 real pledge, 0 junk
+all checks passed
+```
+
+The group limit is the same on the new contract: 31 settled, 32 failed.
