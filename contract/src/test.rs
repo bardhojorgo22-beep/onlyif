@@ -315,6 +315,23 @@ fn nobody_can_settle_before_the_plan_allows_it() {
 }
 
 #[test]
+fn the_contract_cannot_be_made_a_participant() {
+    let w = World::new();
+    let id = w.open(300);
+    let real = [w.pledge(&w.person(400), 400, 2)];
+    // Even with money that somebody sent here by mistake.
+    StellarAssetClient::new(&w.env, &w.token.address).mint(&w.app.address, &400);
+    let fake = w.pledge(&w.app.address, 400, 1);
+    let group = [real[0].clone(), fake];
+    assert!(!w.settle_signed(&id, &group, &real));
+    // The same pledge does work next to a second real person.
+    let two = [real[0].clone(), w.pledge(&w.person(400), 400, 1)];
+    assert!(w.settle_signed(&id, &two, &two));
+    assert_eq!(w.token.balance(&real[0].who), 250);
+    assert_eq!(w.token.balance(&w.app.address), 400);
+}
+
+#[test]
 fn pledges_must_be_sorted_and_positive() {
     let w = World::new();
     let id = w.open(300);

@@ -141,3 +141,13 @@ still has to be tried.
 
 `@stellar/freighter-api` pins a `semver` with a known problem
 (GHSA-rfgr-cjwv-66j6), so `package.json` overrides it with the fixed 7.8.6.
+
+## 28 Dec, night: other browsers, and a read through the contract
+
+The guided demo, cheating attempts included, ran on the live site in Chromium,
+Firefox and WebKit (Safari's engine), from 320 to 1440 pixels wide, with no page
+errors. That is automated testing on a computer, not a real phone.
+
+I also read the contract as an attacker would. One question was worth a test: can
+somebody list the contract itself as a fake participant, to make a group look
+larger? They can't, even if money was sent to it by mistake.

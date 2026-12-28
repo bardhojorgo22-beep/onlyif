@@ -19,8 +19,8 @@ use soroban_sdk::{
 
 /// Longest list of named people one pledge can depend on.
 const MAX_NEEDS: u32 = 5;
-/// Most pledges one plan's board shows. More people can still settle with
-/// pledges passed along by hand.
+/// Most pledges one plan's board shows. Fewer than that fit in one transaction,
+/// so this leaves room for people whose conditions don't work out.
 const MAX_BOARD: u32 = 100;
 /// Longest signed pledge the board stores, in bytes.
 const MAX_SLIP: u32 = 1536;

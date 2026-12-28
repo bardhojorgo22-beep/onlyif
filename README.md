@@ -107,6 +107,7 @@ stellar contract build --out-dir ../web/wasm   # needs the Stellar CLI 30+
 - **The noticeboard can be spammed.** It has 100 places and anyone can post for a small network fee. The site ignores anything that isn't a valid pledge, and the organiser can clear entries, but a stubborn spammer can fill it again. The organiser can also take a real pledge off. Neither can move money, and a pledge still works if it's sent to the group another way, though the site has no button for that.
 - **"At least 5 people" counts accounts, not humans.** One person could sign with several. Naming a neighbour, or setting a low limit, is a stronger condition.
 - **Names on a plan are whatever people typed.** Someone could call themselves Ana. Unless you use a wallet, the site keeps a test key in your browser.
+- **Not tried on a real phone.** It was tested in Chromium, Firefox and WebKit on a computer, down to 320 pixels wide.
 - The RPC server keeps transactions for a limited time, so old plans show that they were paid but not by whom.
 
 ## Also out there
