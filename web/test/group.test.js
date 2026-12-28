@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findGroup, split, unlock } from '../src/group.js';
+import { costsMore, findGroup, split, unlock } from '../src/group.js';
 
 const p = (who, cap, minPeople = 1, needs = []) => ({ who, cap: BigInt(cap), minPeople, needs });
 const names = (r) => r.group.map((x) => x.who).sort().join('');
@@ -82,9 +82,14 @@ test('says what would make it work, and the answer is always right', () => {
   const e = (who, cap, min, needs) => p(who, BigInt(cap) * E, min, needs);
   const five = [e('Ana', 250, 5), e('Ben', 200, 1, ['Ana']), e('Cleo', 150, 6), e('Dan', 100), e('Eva', 200, 1, ['Cleo'])];
   const demo = unlock(1000n * E, five, 30);
-  assert.deepEqual(demo.join, { people: 1, each: 100n * E });
+  assert.deepEqual(demo.join, { people: 1, each: 100n * E, everyone: true });
   assert.deepEqual(unlock(900n * E, five, 30).relax.map((x) => x.who), ['Cleo']);
   assert.equal(unlock(900n * E, [e('Ana', 900, 1, ['Zoe'])], 30).relax[0].who, 'Ana');
+
+  // Joani wants three people. One rich newcomer would do, but then Joani isn't in.
+  assert.deepEqual(unlock(30n * E, [e('Joani', 15, 3)], 30).join, { people: 2, each: 75n * E / 10n, everyone: true });
+  // Nobody can bring back Zoe, so this only works without Ana.
+  assert.deepEqual(unlock(30n * E, [e('Ana', 15, 1, ['Zoe'])], 30).join, { people: 1, each: 30n * E, everyone: false });
 
   let seed = 11;
   const rand = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
@@ -95,7 +100,10 @@ test('says what would make it work, and the answer is always right', () => {
     const goal = BigInt(5 + rand(90)) * E;
     if (findGroup(goal, all, 30).ready) continue;
     const { join, relax } = unlock(goal, all, 30);
-    const withNew = (people, each) => findGroup(goal, [...all, ...Array.from({ length: people }, (_, i) => p(`n${i}`, each))], 30).ready;
+    const withNew = (people, each) => {
+      const r = findGroup(goal, [...all, ...Array.from({ length: people }, (_, i) => p(`n${i}`, each))], 30);
+      return r.ready && (!join.everyone || r.group.length === all.length + people);
+    };
     assert.ok(withNew(join.people, join.each), 'the suggestion works');
     if (join.each > 100_000n) assert.ok(!withNew(join.people, join.each - 100_000n), 'a cent less doesn’t');
     if (join.people > 1) assert.ok(!withNew(join.people - 1, goal), 'nor does one person fewer');
@@ -106,4 +114,21 @@ test('says what would make it work, and the answer is always right', () => {
     checked++;
   }
   assert.ok(checked > 500, `only ${checked} cases`);
+});
+
+test('a group where everyone is named by someone is still cut down', () => {
+  const honest = Array.from({ length: 20 }, (_, i) => p(`honest ${i}`, 100));
+  // Eleven accounts that name each other in a ring, and all of the honest ones.
+  const ring = Array.from({ length: 11 }, (_, i) => p(`ring ${i}`, 100, 1, [`ring ${(i + 1) % 11}`, `honest ${(2 * i) % 20}`, `honest ${(2 * i + 1) % 20}`]));
+  const r = findGroup(1000n, [...honest, ...ring], 30);
+  assert.equal(r.tooMany, false);
+  assert.equal(r.group.length, 20);
+});
+
+test('notices when anyone would pay more than they were shown', () => {
+  const [ana, ben, cleo] = [p('ana', 60), p('ben', 60), p('cleo', 60)];
+  const shown = findGroup(90n, [ana, ben, cleo]);
+  assert.equal(costsMore(shown, findGroup(90n, [ana, ben])), true);
+  assert.equal(costsMore(shown, shown), false);
+  assert.equal(costsMore(findGroup(90n, [ana, ben]), shown), false, 'someone joining only makes it cheaper');
 });

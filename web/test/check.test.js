@@ -16,6 +16,7 @@ function ledger() {
     getBoard: async () => [{ who: ana.publicKey(), text: JSON.stringify({ name: 'Ana', pledge }) }],
     getRound: async () => chain.round,
     getMoney: async () => { chain.reads++; return chain.money(); },
+    canSign: async () => chain.signs, signs: true,
     latestLedger: async () => ({ sequence: 5 }),
   };
   return chain;
@@ -101,6 +102,13 @@ test('one pledge that doesn’t work is found, and nobody is charged without the
   assert.equal(await run(good), null);
   assert.equal(good.settled, 1);
 
+  // Refused once for a passing reason: it goes through, and nobody is blamed.
+  const once = refusing([]);
+  const { settle } = once;
+  once.settle = async (x) => { once.settle = settle; throw new Refused('HostError: Error(Auth, InvalidAction)'); };
+  assert.equal(await run(once), null);
+  assert.equal(once.settled, 1);
+
   const bad = refusing(['ben']);
   assert.equal((await run(bad)).who, 'ben');
   assert.equal(bad.settled, 0, 'the others would pay more, so that needs another press');
@@ -122,4 +130,10 @@ test('a pledge marked as broken stays out', async () => {
   const after = await check();
   assert.equal(after.able.length, 0);
   assert.match(after.problems[0], /doesn’t work any more/);
+});
+
+test('someone who gave up their key is out before anyone settles', async () => {
+  const chain = ledger();
+  chain.signs = false;
+  assert.match((await load(chain)()).problems[0], /doesn’t work any more/);
 });

@@ -21,7 +21,8 @@ export const MAX_GROUP = 30;
 /** The contract's limit on how many people one pledge can name. */
 export const MAX_NEEDS = 5;
 
-export const server = new rpc.Server(RPC_URL);
+/** Without a timeout, one request that never answers would stop a page for good. */
+export const server = new rpc.Server(RPC_URL, { timeout: 15_000 });
 
 const REASONS = {
   101: 'These terms can’t work.',
@@ -153,8 +154,11 @@ async function read(contract, name, args) {
 
 const invoke = (contract, fn, args, auth = []) => Operation.invokeContractFunction({ contract, function: fn, args, auth });
 
-const build = (account, op) => new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK })
-  .addOperation(op).setTimeout(TX_SECONDS).build();
+/** An empty transaction that runs out after TX_SECONDS by the ledger's clock, not this device's. */
+export const newTransaction = (account, fee = BASE_FEE) =>
+  new TransactionBuilder(account, { fee, networkPassphrase: NETWORK }).setTimebounds(0, Math.floor(now()) + TX_SECONDS);
+
+const build = (account, op) => newTransaction(account).addOperation(op).build();
 
 const RPC_BUSY = -32004;
 /** The extra work and fee (in stroops, 0.02 XLM) that go with spare room. */
@@ -183,7 +187,8 @@ async function simulate(tx, tries = 4) {
  */
 export async function prepare({ contract, name, args, payer, signers = [], auth, spare = 0 }) {
   const attempt = async (list) => {
-    const tx = build(await server.getAccount(payer.publicKey()), invoke(contract, name, args, list));
+    const [account] = await Promise.all([server.getAccount(payer.publicKey()), setClock()]);
+    const tx = build(account, invoke(contract, name, args, list));
     return { tx, sim: await simulate(tx) };
   };
   let { tx, sim } = await attempt(auth);
@@ -316,32 +321,51 @@ const cleanName = (name) => (typeof name === 'string' && name.replace(/\p{C}/gu,
  * that isn't a pledge, was changed, has expired, or was put up by somebody
  * other than the person who signed it. A broken entry can't stop the others.
  */
-export function sortBoard(entries, { contract, token, id, ledger }) {
+export function sortBoard(entries, { contract, token, id, ledger, seen = new Map() }) {
   const pledges = [];
   const junk = [];
   for (const { who, text } of entries) {
-    try {
-      const { name, pledge } = JSON.parse(text);
-      const p = readPledge(pledge);
-      if (p.who !== who || p.until <= ledger || !isGenuine(p, { contract, token, id })) throw new Error('not genuine');
-      pledges.push({ ...p, name: cleanName(name) });
-    } catch {
-      junk.push(who);
-    }
+    // Checking a signature is slow on a phone, so `seen` can keep the answers.
+    const key = `${who} ${text}`;
+    if (!seen.has(key)) seen.set(key, readEntry(who, text, { contract, token, id }));
+    const p = seen.get(key);
+    if (p && p.until > ledger) pledges.push(p); else junk.push(who);
   }
   return { pledges, junk };
+}
+
+/** One board entry as a pledge, or null if it isn't a real one. */
+function readEntry(who, text, plan) {
+  try {
+    const { name, pledge } = JSON.parse(text);
+    const p = readPledge(pledge);
+    return p.who === who && isGenuine(p, plan) ? { ...p, name: cleanName(name) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this account's own key can still approve payments. Its owner can give that up. */
+export async function canSign(who) {
+  const [weight, , needed] = (await server.getAccountEntry(who)).thresholds.value;
+  return weight > 0 && weight >= needed;
 }
 export const getMoney = (token, who) => read(token, 'balance', [addr(who)]);
 
 let ahead = 0;
+let clockSet = 0;
 /** Unix seconds by the ledger's clock, which is the one that counts. A phone's can be wrong. */
 export const now = () => Date.now() / 1000 + ahead;
 
 export async function latestLedger() {
   const ledger = await server.getLatestLedger();
   ahead = Number(ledger.closeTime) - Date.now() / 1000;
+  clockSet = Date.now();
   return ledger;
 }
+
+/** Compares clocks with the ledger, unless that was done in the last minute. */
+export const setClock = async () => { if (Math.abs(Date.now() - clockSet) > 60_000) await latestLedger(); };
 
 /** The ledger a pledge should expire at so that it lasts until `deadline`. */
 export async function ledgerAt(deadline) {

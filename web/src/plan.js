@@ -3,7 +3,7 @@
 import { building, flatsFor } from './building.js';
 import { CONTRACT as contract, EURO as token } from './config.js';
 import { pledgeChecker, settleBest } from './check.js';
-import { findGroup, unlock } from './group.js';
+import { costsMore, findGroup, unlock } from './group.js';
 import * as onlyif from './onlyif.js';
 import { myKey, ready } from './me.js';
 import { pledgePanel } from './pledge.js';
@@ -80,7 +80,7 @@ async function run(el, id, isGone, setTimer) {
     busy++;
     try { return await work(...args); } finally { busy--; }
   };
-  const redraw = () => { shown = ''; return refresh(true); };
+  const redraw = (text = '') => { notice = text; shown = ''; return refresh(true); };
   const mine = pledgePanel({ id, plan, key, nameOf, during, redraw });
   const steps = h('div', { class: 'steps' }, head, summary, mine.el);
   el.replaceChildren(block.el, steps);
@@ -99,6 +99,7 @@ async function run(el, id, isGone, setTimer) {
     const state = JSON.stringify([people.map((p) => p.slip), problems, junk.length, receipt?.hash, clock() >= deadline, clock() >= settleFrom]);
     if (state === shown) return;
     shown = state;
+    if (!always) notice = '';
 
     if (receipt) return showPaid(receipt, people);
     const flats = flatsFor(people, result, nameOf);
@@ -158,7 +159,7 @@ async function run(el, id, isGone, setTimer) {
   function waysOut(able) {
     const { join, relax } = unlock(plan.goal, able, onlyif.MAX_GROUP);
     const ways = [
-      join && (join.people === 1 ? `One more person, for ${money(join.each)} or more.` : `${join.people} more people, for ${money(join.each)} or more each.`),
+      join && `${join.people === 1 ? 'One more person' : `${join.people} more people`}, for ${money(join.each)} or more${join.people === 1 ? '' : ' each'}${join.everyone ? '' : ' (though not everybody here would be in)'}.`,
       ...relax.map((p) => `${nameOf(p.who)}, by dropping their conditions.`),
     ].filter(Boolean);
     return ways.length > 0 && h('div', { class: 'ways' }, h('p', {}, h('strong', {}, 'Any one of these would make it work:')), h('ul', {}, ways.map((w) => h('li', {}, w))));
@@ -167,32 +168,38 @@ async function run(el, id, isGone, setTimer) {
   function showState(people, able, junk, problems, result) {
     const status = h('div', { class: 'status', role: 'status' });
     const settle = h('button', { class: 'main', onclick: () => runWith(settle, status, 'Checking everyone once more…', during(async (say) => {
-      notice = '';
+      let news = '';
       try {
         await ready(key);
         const { able } = await load({ checkAll: true });
+        // Never charge anyone more than this page was showing when the button was pressed.
+        const latest = findGroup(plan.goal, able, onlyif.MAX_GROUP);
+        if (!latest.ready || latest.tooMany || costsMore(result, latest)) {
+          return await redraw('Nobody was charged. Someone’s pledge changed a moment ago, so look at this again first.');
+        }
         say('Charging everyone at once…');
         const blamed = await settleBest(onlyif, { contract, id, payer: key, goal: plan.goal, able });
         if (blamed) {
           checker.markBroken(blamed);
-          notice = `Nobody was charged. ${nameOf(blamed.who)}’s signature doesn’t work any more, so they’re out. It still works without them, but look at the new shares first.`;
+          news = `Nobody was charged. ${nameOf(blamed.who)}’s signature doesn’t work any more, so they’re out. It still works without them, but look at the new shares first.`;
         }
       } catch (e) {
         // Error 103: someone else settled it a moment earlier, so show that.
         if (e.code !== 103) throw new Error(e.unknown ? `${e.message} This page keeps checking.` : `${explain(e)} Nobody was charged.`);
       }
-      await redraw();
+      await redraw(news);
     })) }, 'Charge everyone now');
 
     summary.replaceChildren(...[!people.length ? [h('h2', {}, 'Be the first to sign'), h('p', {}, 'Then send the link to the others.')] : [
       h('h2', {}, result.ready ? `${result.group.length === 1 ? 'One person can' : `These ${result.group.length} people can`} go ahead` : 'It doesn’t fit together yet'),
       h('ul', { class: 'terms' }, people.map((p, i) => h('li', {}, h('strong', {}, nameOf(p.who)), ` ${terms(p, nameOf)}`, problems[i] ? h('em', {}, ` (${problems[i]})`) : '', ' ', !mine.isMe(p.who) && removeButton([p.who], 'Remove')))),
+      notice && h('p', { class: 'refusal', role: 'alert' }, notice),
       result.ready
-        ? [h('p', {}, `Everyone’s conditions hold. ${result.shares[0] === result.shares.at(-1) ? `Each pays ${money(result.shares[0])}.` : `Shares run from ${money(result.shares[0])} to ${money(result.shares.at(-1))}.`} ${clock() < settleFrom ? '' : 'Anyone can press this.'}`),
+        ? [h('p', {}, `Everyone’s conditions hold. ${money(result.shares[0]) === money(result.shares.at(-1)) ? `Each pays ${money(result.shares[0])}.` : `Shares run from ${money(result.shares[0])} to ${money(result.shares.at(-1))}.`} ${clock() < settleFrom ? '' : 'Anyone can press this.'}`),
           result.extra > 0 && h('p', { class: 'small' }, `One Stellar transaction has room for ${onlyif.MAX_GROUP} people, so ${result.extra} with the lowest limits won’t be charged.`),
           result.tooMany ? h('p', { class: 'bad' }, `More than ${onlyif.MAX_GROUP} people don’t fit in one Stellar transaction, so this group is too large to settle.`)
             : clock() < settleFrom ? h('p', {}, h('strong', {}, `It can be settled from ${time(settleFrom)}.`), ' Until then more people can join, and that can only lower the price for the rest.')
-              : [notice && h('p', { class: 'refusal' }, notice), settle], status]
+              : settle, status]
         : [h('ol', { class: 'chain' }, result.out.map((o) => h('li', {}, whyOut(o, nameOf)))),
           !result.out.length && h('p', {}, `Everyone’s conditions hold, but it’s ${money(result.short)} short.`),
           waysOut(able)],
