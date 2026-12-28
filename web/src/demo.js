@@ -62,7 +62,7 @@ export function demo() {
 
   const verdict = (e) => h('div', { class: 'refusal' },
     h('strong', {}, e.code ? 'The contract said no.' : 'The network said no.'),
-    e.code ? ` ${e.message} Contract error ${e.code}.` : ' The signature doesn’t match those terms.', ' Nobody was charged.');
+    e.code ? ` ${e.message} Contract error ${e.code}.` : /Error\(Auth/.test(e.detail) ? ' The signature doesn’t match those terms.' : ` ${e.message}`, ' Nobody was charged.');
 
   // ---- opening ----
 
@@ -192,7 +192,7 @@ export function demo() {
       again();
       return [
         h('table', {},
-          h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Said up to'), h('th', {}, 'Paid'))),
+          h('thead', {}, h('tr', {}, h('th', {}, 'Who'), h('th', {}, 'Said up to'), h('th', {}, 'Paid'))),
           h('tbody', {}, world.all.map((p) => h('tr', {}, h('th', { scope: 'row' }, nameOf(p.who)), h('td', {}, money(p.cap)), h('td', {}, money(paid.get(p.who)))))),
           h('tfoot', {}, h('tr', {}, h('th', { scope: 'row' }, 'Lift company'), h('td', {}, ''), h('td', {}, `+${money(GOAL)}`)))),
         h('p', {}, 'Six signatures, six payments and one transaction. The contract held the money only while that transaction ran. ', txLink(done.hash)),

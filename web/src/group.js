@@ -29,8 +29,27 @@ const byCap = (a, b) => (a.cap < b.cap ? -1 : a.cap > b.cap ? 1 : a.who < b.who 
  *
  * Returns the group sorted by cap with each share, what is still missing, and
  * for everyone left out the reason and how many were still in at that point.
+ *
+ * With a `limit`, a larger group is cut down to it where that works. `extra` is
+ * how many were left out only for that, and `tooMany` means it didn't work.
  */
-export function findGroup(goal, pledges) {
+export function findGroup(goal, pledges, limit = Infinity) {
+  const all = largestGroup(goal, pledges);
+  let best = all;
+  // Too many for one transaction: leave out whoever adds least, unless somebody
+  // else depends on them, until it fits or stops working.
+  while (best.ready && best.group.length > limit) {
+    const named = new Set(best.group.flatMap((p) => p.needs));
+    const extra = best.group.find((p) => !named.has(p.who));
+    if (!extra) break;
+    best = largestGroup(goal, best.group.filter((p) => p !== extra));
+  }
+  if (best === all) return { ...all, extra: 0, tooMany: all.ready && all.group.length > limit };
+  if (!best.ready || best.group.length > limit) return { ...all, extra: 0, tooMany: true };
+  return { ...best, out: all.out, extra: all.group.length - best.group.length, tooMany: false };
+}
+
+function largestGroup(goal, pledges) {
   let group = [...pledges].sort(byCap);
   const out = [];
   for (;;) {

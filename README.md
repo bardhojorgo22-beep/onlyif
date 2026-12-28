@@ -20,13 +20,13 @@ It's the same for a shared boiler, a minimum order from a supplier, a pitch that
 2. Each person signs a **pledge**: *"up to €200, only if at least 5 people join, and only if Ana does."* The money stays in their account. Signing itself sends nothing and costs nothing.
 3. When a group's conditions all fit together, **anyone** can settle. One transaction charges everybody, pays the bill and splits it evenly, with nobody above their own limit. If one person can't pay, nobody does.
 
-The more people join, the less each one pays. In the demo Ana offers up to €250 and pays €162.50.
+When more people join, nobody pays more and most pay less. In the demo Ana offers up to €250 and pays €162.50.
 
 ### Why Stellar
 
 A Soroban contract can ask for `require_auth_for_args`: each person approves only the part of a call that concerns them. So a pledge is one signed authorization entry holding that person's own terms and one exact transfer. It works with any Stellar asset, needs no allowance or deposit, no network fee for the signature, and no contact with the other signers. Later, one transaction carries all the entries, and the network checks every signature, uses each one only once, and undoes everything if any part fails.
 
-On chains with one signer per transaction, this usually takes a deposit into an escrow contract, or a spending approval that stays open.
+Other chains can get close. Ethereum has signed one-off transfers for some tokens (EIP-3009), or for others through a helper contract that each person approves first (Permit2). On Stellar it's part of the network: any asset works, and one signature covers both the conditions and the payment.
 
 ### What the contract does
 
@@ -53,7 +53,7 @@ Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`
 | Someone tried to settle before the plan's start time: refused | [4f7b4d3d…](https://stellar.expert/explorer/testnet/tx/4f7b4d3dd55f018e4d242986f25dc4f19d162981dd4df53bdcc2db70b4486adc) |
 | A pledge withdrawn, which makes the old signature useless | [306511a6…](https://stellar.expert/explorer/testnet/tx/306511a6ebca3419ff7a6848a4cc64546b98967634f3820eeefbfc1af958b37b) |
 | The organiser cleared 99 junk entries off a full board | [3d416f64…](https://stellar.expert/explorer/testnet/tx/3d416f6425794990c6f612e8c45200781f31e0599df1ef4686c3b5d9866c7139) |
-| 31 people settled at once, for a fee of 0.036 XLM | [8ae7619e…](https://stellar.expert/explorer/testnet/tx/8ae7619eaa887a547078eab441529a9855ba26b843612e063db97975d50a61af) |
+| 31 people settled at once, for a fee of 0.033 XLM | [8ae7619e…](https://stellar.expert/explorer/testnet/tx/8ae7619eaa887a547078eab441529a9855ba26b843612e063db97975d50a61af) |
 
 `npm run prove` makes the first four again with new accounts, and `npm run board` the fifth. The money is a test euro: an ordinary Stellar asset that a [small contract](testmoney/src/lib.rs) gives to anyone who asks.
 
@@ -62,7 +62,7 @@ Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`
 This works on testnet today, but a real building couldn't use it yet.
 
 - **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset, so that part is a setting. I haven't tried it with EURC. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
-- **Their own wallet: started.** By default the site makes a test key in the browser. On a plan's page you can sign with [Freighter](https://www.freighter.app) instead: it approves the pledge, and the browser's test account pays the fees. I built this from Freighter's source and tested it against a stand-in, **not yet with the real extension**. A wallet also shows a pledge as contract data, and real people would need it in plain words.
+- **Their own wallet: started.** By default the site makes a test key in the browser. On a plan's page you can sign with [Freighter](https://www.freighter.app) instead: it approves each step (getting test euros, the pledge, and posting it), and the browser's test account pays the fees. I built this from Freighter's source and tested it against a stand-in, **not yet with the real extension**. Freighter's package has a newer replacement, `@stellar/varial-sdk`, which I haven't moved to. A wallet also shows a pledge as contract data, and real people would need it in plain words.
 - **Getting euros in and out: missing.** Neighbours have bank accounts, and so does the lift company. They'd need a service that changes bank euros to EURC and back.
 - **An audit** of the contract, before any real money.
 
@@ -83,13 +83,14 @@ Open the address it prints. The site uses the contract above.
 
 | In `web/` | |
 | --- | --- |
-| `npm test` | Tests for the group finder, the split, the junk filter and wallet signing |
-| `npm run prove` | The whole thing on testnet with new accounts, including everything that must be refused. About 40 seconds. |
+| `npm test` | Tests for the group finder, the split, the junk filter, lost connections and wallet signing |
+| `npm run prove` | The whole thing on testnet with new accounts, including everything that must be refused. About a minute. |
+| `npm run browser` | Clicks through the whole site in Chromium, Firefox and WebKit. Needs `npx playwright install` first. About 3 minutes. |
 | `npm run board` | Floods a plan's noticeboard with junk and clears it. About a minute. |
 | `npm run capacity` | Measures the largest group that fits in one transaction |
 | `npm run deploy` | Puts your own copy of the contracts on testnet and points the site at it |
 
-The contract needs [Rust](https://rustup.rs). The compiled file is in the repo, so this is only for checking or changing it:
+The contract needs [Rust](https://rustup.rs). The compiled file is in the repo, and GitHub rebuilds it from this source on every push to check that it's the same. So this is only for checking or changing it:
 
 ```sh
 cd contract        # the same works in testmoney/
@@ -101,13 +102,13 @@ stellar contract build --out-dir ../web/wasm   # needs the Stellar CLI 30+
 
 - **Unaudited and testnet only.** Don't use it with real money.
 - **A pledge is not a guarantee.** Someone can spend their money or withdraw before the plan settles. Then nobody pays, and the group is short one person. That's the price of not taking deposits.
-- **About 30 people at most.** Stellar allows 16 KB of events per transaction. In test euros 31 people settled and 32 failed, so the site stops at 30 ([how this was found](DEVLOG.md)).
+- **About 30 people at most.** Stellar allows 16 KB of events per transaction. In test euros 31 people settled and 32 failed, so the site stops at 30 ([how this was found](DEVLOG.md)). If more join, it leaves out the lowest limits that nobody depends on. A pledge can name up to five people.
 - **You need your full limit in your account** when it settles, even though the unused part comes back in the same transaction.
 - **Whoever settles picks the group.** From the plan's start time on, the first group that fits can settle, even if it leaves out someone who joined. The others then pay more, but never beyond what they signed. The start time gives people a chance to join; it doesn't guarantee a place.
 - **The noticeboard can be spammed.** It has 100 places and anyone can post for a small network fee. The site ignores anything that isn't a valid pledge, and the organiser can clear entries, but a stubborn spammer can fill it again. The organiser can also take a real pledge off. Neither can move money, and a pledge still works if it's sent to the group another way, though the site has no button for that.
 - **"At least 5 people" counts accounts, not humans.** One person could sign with several. Naming a neighbour, or setting a low limit, is a stronger condition.
 - **Names on a plan are whatever people typed.** Someone could call themselves Ana. Unless you use a wallet, the site keeps a test key in your browser.
-- **Not tried on a real phone.** It was tested in Chromium, Firefox and WebKit on a computer, down to 320 pixels wide.
+- **Not tried on a real phone.** It's tested in Chromium, Firefox and WebKit on a computer, down to 320 pixels wide (`npm run browser`).
 - The RPC server keeps transactions for a limited time, so old plans show that they were paid but not by whom.
 
 ## Also out there

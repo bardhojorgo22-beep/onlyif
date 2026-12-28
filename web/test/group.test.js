@@ -56,3 +56,23 @@ test('always finds the largest group: checked against every possible group', () 
   }
   assert.ok(ready > 300, `only ${ready} random cases could settle`);
 });
+
+test('a group too large for one transaction is cut down to one that works', () => {
+  const crowd = Array.from({ length: 31 }, (_, i) => p(`P${String(i).padStart(2, '0')}`, 100 + i));
+  const r = findGroup(900n, crowd, 30);
+  assert.deepEqual([r.ready, r.group.length, r.extra, r.tooMany], [true, 30, 1, false]);
+  assert.ok(!r.group.some((x) => x.who === 'P00'), 'the lowest limit goes first');
+
+  // P00 stays if somebody depends on them.
+  const friend = findGroup(900n, [...crowd, p('Z', 500, 1, ['P00'])], 30);
+  assert.ok(friend.ready && friend.group.length === 30 && friend.group.some((x) => x.who === 'P00'));
+
+  // Someone who wants 31 people can't have them, but must not block the others.
+  const picky = findGroup(900n, [...crowd, p('Q', 50, 31)], 30);
+  assert.ok(picky.ready && picky.group.length === 30 && !picky.group.some((x) => x.who === 'Q'));
+
+  // If the goal needs everybody, it can't be done, and it says so.
+  const all = findGroup(BigInt(crowd.reduce((s, x) => s + Number(x.cap), 0)), crowd, 30);
+  assert.deepEqual([all.group.length, all.tooMany], [31, true]);
+  assert.equal(findGroup(900n, crowd.slice(1), 30).extra, 0);
+});

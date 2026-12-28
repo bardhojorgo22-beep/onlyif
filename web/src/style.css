@@ -132,3 +132,5 @@ thead th, tfoot :is(th, td), tbody th { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before { transition-duration: 1ms !important; transition-delay: 0ms !important; animation-duration: 3s !important; }
 }
+
+.address { overflow-wrap: anywhere; }

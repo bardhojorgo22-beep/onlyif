@@ -1,19 +1,25 @@
 // Everything OnlyIf does on Stellar. Runs unchanged in the browser and in Node.
 import {
-  Account, Address, Asset, BASE_FEE, Keypair, Networks, Operation, TransactionBuilder,
+  Account, Address, Asset, BASE_FEE, Keypair, Networks, Operation, StrKey, TransactionBuilder,
   authorizeEntry, authorizeInvocation, buildAuthorizationEntryPreimage, hash, nativeToScVal, rpc, scValToNative, xdr,
 } from '@stellar/stellar-sdk';
 
 export const NETWORK = Networks.TESTNET;
 export const RPC_URL = 'https://soroban-testnet.stellar.org';
 export const XLM = Asset.native().contractId(NETWORK);
-const LEDGER_MS = 5000;
+/** Ledgers close about every 5 seconds. Counting on 4 keeps pledges valid until the deadline. */
+const LEDGER_MS = 4000;
+/** A transaction that isn't in a ledger after this long never will be. */
+const TX_SECONDS = 60;
+const POLL_SECONDS = 0.75;
 /**
  * The largest group the site will settle. The network allows 16 KB of events in
  * one transaction, and simulation doesn't check it. 31 people paying in test
  * euros fit and 32 didn't (`npm run capacity`).
  */
 export const MAX_GROUP = 30;
+/** The contract's limit on how many people one pledge can name. */
+export const MAX_NEEDS = 5;
 
 export const server = new rpc.Server(RPC_URL);
 
@@ -36,11 +42,14 @@ const REASONS = {
   13: 'That account can’t receive this currency yet.',
 };
 
-/** The network refused a call. `code` is the contract's own error, if it gave one. */
+/**
+ * The network refused a call, so it changed nothing. `code` is the contract's own
+ * error, if it gave one. Any other kind of error means we don't know.
+ */
 export class Refused extends Error {
   constructor(detail) {
     const code = Number(/Error\(Contract, #(\d+)\)/.exec(detail)?.[1]) || null;
-    super(REASONS[code] ?? 'The network refused this.');
+    super(REASONS[code] ?? (detail === 'NOT_FOUND' ? 'The network didn’t take it in time.' : 'The network refused this.'));
     this.code = code;
     this.detail = detail;
   }
@@ -100,7 +109,11 @@ export function isGenuine(pledge, { contract, token, id }) {
     const { entry, who, until } = pledge;
     const wanted = permission({ ...pledge, contract, token, id });
     if (entry.rootInvocation.toXdr('base64') !== wanted.toXdr('base64')) return false;
-    const [{ public_key: key, signature }] = scValToNative(entry.credentials.value.signature);
+    // Terms the contract always refuses would block everyone who settles with them.
+    if (pledge.cap <= 0n || pledge.needs.length > MAX_NEEDS) return false;
+    const signatures = scValToNative(entry.credentials.value.signature);
+    if (signatures.length !== 1) return false;
+    const [{ public_key: key, signature }] = signatures;
     const payload = hash(buildAuthorizationEntryPreimage(entry, until, NETWORK).toXdr());
     const signer = Keypair.fromPublicKey(who);
     return signer.rawPublicKey().every((b, i) => b === key[i]) && signer.verify(payload, signature);
@@ -139,7 +152,7 @@ async function read(contract, name, args) {
 const invoke = (contract, fn, args, auth = []) => Operation.invokeContractFunction({ contract, function: fn, args, auth });
 
 const build = (account, op) => new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK })
-  .addOperation(op).setTimeout(60).build();
+  .addOperation(op).setTimeout(TX_SECONDS).build();
 
 const RPC_BUSY = -32004;
 /** The extra work and fee (in stroops, 0.02 XLM) that go with spare room. */
@@ -193,13 +206,26 @@ export async function prepare({ contract, name, args, payer, signers = [], auth,
   return ready;
 }
 
-/** Sends a prepared call and waits until it is final. */
+/** Sends a prepared call and waits until it is final, or too old to go through. */
 export async function submit(tx) {
-  const sent = await server.sendTransaction(tx);
-  if (sent.status !== 'PENDING') throw new Refused(`${sent.status} ${JSON.stringify(sent.errorResult ?? '')}`);
-  const done = await server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 750 });
-  if (done.status !== 'SUCCESS') throw Object.assign(new Refused(done.status), { hash: sent.hash });
-  return { hash: sent.hash, ledger: done.ledger, value: done.returnValue ? scValToNative(done.returnValue) : null };
+  const id = toHex(tx.hash());
+  // If the connection drops here, it may have arrived anyway. Polling will tell.
+  const sent = await server.sendTransaction(tx).catch(() => null);
+  if (sent && sent.status !== 'PENDING') throw new Refused(`${sent.status} ${JSON.stringify(sent.errorResult ?? '')}`);
+  const done = await poll(id);
+  if (done.status !== 'SUCCESS') throw Object.assign(new Refused(done.status), { hash: id });
+  return { hash: id, ledger: done.ledger, value: done.returnValue ? scValToNative(done.returnValue) : null };
+}
+
+async function poll(id) {
+  for (let lost = 0; ; lost++) {
+    try {
+      return await server.pollTransaction(id, { attempts: (TX_SECONDS + 15) / POLL_SECONDS, sleepStrategy: () => POLL_SECONDS * 1000 });
+    } catch {
+      if (lost === 10) throw Object.assign(new Error('The connection dropped, so it isn’t clear yet whether that went through.'), { unknown: true });
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
 }
 
 export const send = async (call) => submit(await prepare(call));
@@ -275,6 +301,9 @@ export async function getBoard(contract, id) {
   return entries.map(([who, text]) => ({ who, text: new TextDecoder().decode(text) }));
 }
 
+/** A name that is safe to show: short, and without characters that flip or hide text. */
+const cleanName = (name) => (typeof name === 'string' && name.replace(/\p{C}/gu, '').trim().slice(0, 24)) || 'Someone';
+
 /**
  * Splits a board into real pledges for this plan and junk. Junk is anything
  * that isn't a pledge, was changed, has expired, or was put up by somebody
@@ -288,7 +317,7 @@ export function sortBoard(entries, { contract, token, id, ledger }) {
       const { name, pledge } = JSON.parse(text);
       const p = readPledge(pledge);
       if (p.who !== who || p.until <= ledger || !isGenuine(p, { contract, token, id })) throw new Error('not genuine');
-      pledges.push({ ...p, name: (typeof name === 'string' && name.trim().slice(0, 24)) || 'Someone' });
+      pledges.push({ ...p, name: cleanName(name) });
     } catch {
       junk.push(who);
     }
@@ -304,11 +333,35 @@ export async function ledgerAt(deadline) {
 }
 
 /**
- * What really happened when a plan was settled, read from the transaction
- * itself. Returns null if it isn't settled, and only the ledger number if the
- * RPC server no longer keeps that transaction.
+ * Who paid what in one settlement, added up from the euros that really moved.
+ * `events` are a transaction's contract events, in order. Other contracts and
+ * other plans may be in the same transaction, so only transfers just before this
+ * plan's own "settled" event count.
  */
-export async function getReceipt(contract, id) {
+export function paidIn(events, { contract, token, id }) {
+  let paid = new Map();
+  let billPaid = false;
+  for (const { source, topics, data } of events) {
+    if (source === token && topics[0] === 'transfer') {
+      const [, from, to] = topics;
+      const amount = data?.amount ?? data;
+      if (to === contract) paid.set(from, (paid.get(from) ?? 0n) + amount);
+      else if (from === contract && !billPaid) billPaid = true; // the first one out is the bill
+      else if (from === contract) paid.set(to, (paid.get(to) ?? 0n) - amount);
+    } else if (source === contract && topics[0] === 'settled') {
+      if (toHex(topics[1]) === id) return paid;
+      paid = new Map();
+      billPaid = false;
+    }
+  }
+  return new Map();
+}
+
+/**
+ * What really happened when a plan was settled. Returns null if it isn't
+ * settled. `paid` is empty if the RPC server no longer keeps the transaction.
+ */
+export async function getReceipt({ contract, token, id }) {
   const ledger = await getSettled(contract, id);
   if (!ledger) return null;
   try {
@@ -317,10 +370,10 @@ export async function getReceipt(contract, id) {
     });
     const event = events.find((e) => scValToNative(e.topic[0]) === 'settled' && toHex(scValToNative(e.topic[1])) === id);
     const tx = await server.getTransaction(event.txHash);
-    const shares = scValToNative(tx.returnValue);
-    const inner = tx.envelopeXdr.value.tx;
-    const [, pledges] = inner.operations[0].body.value.hostFunction.value.args.map(scValToNative);
-    return { ledger, hash: event.txHash, paid: new Map(pledges.map((p, i) => [p.who, shares[i]])) };
+    const plain = tx.events.contractEventsXdr.flat().map((e) => ({
+      source: StrKey.encodeContract(e.contractId.value), topics: e.body.value.topics.map(scValToNative), data: scValToNative(e.body.value.data),
+    }));
+    return { ledger, hash: event.txHash, paid: paidIn(plain, { contract, token, id }) };
   } catch (e) {
     console.warn('No details for the settlement', e);
     return { ledger, hash: null, paid: new Map() };

@@ -151,3 +151,68 @@ errors. That is automated testing on a computer, not a real phone.
 I also read the contract as an attacker would. One question was worth a test: can
 somebody list the contract itself as a fake participant, to make a group look
 larger? They can't, even if money was sent to it by mistake.
+
+## 28 Dec, night: a strict review
+
+I had the project reviewed by separate AI agents that hadn't seen how it was
+built: one as a strict judge, one as an attacker, one as a first-time visitor.
+The judge found real mistakes, and all of these are fixed:
+
+- **A network hiccup could mark a neighbour as broke.** A failed balance check
+  counted as zero, and that answer was kept until you reloaded the page.
+- **"Nobody was charged" could be wrong.** If the connection dropped after sending,
+  the page called it a refusal. Now it keeps asking until the transaction has gone
+  through or is too old to, and says so when it can't tell.
+- **A 31st pledge blocked a plan**, although 30 of them could have settled.
+- **A failed withdrawal said nothing**, so you could think you were out.
+- The README gave the largest group's *maximum* fee as its fee. It paid 0.033 XLM.
+
+New tests cover the first three. `npm run browser` clicks through the site in three
+browsers, and GitHub now rebuilds the contracts and compares them byte for byte with
+the ones in the repo:
+
+```
+$ npm run browser
+ok   chromium: guided demo and three cheats, 320 px wide (56 s)
+ok   chromium: guided demo and three cheats, 1440 px wide (62 s)
+ok   chromium: two people share a plan (65 s)
+ok   firefox: two people share a plan (62 s)
+ok   firefox: guided demo and three cheats, 1440 px wide (64 s)
+ok   firefox: guided demo and three cheats, 320 px wide (65 s)
+ok   webkit: two people share a plan (49 s)
+ok   webkit: guided demo and three cheats, 320 px wide (54 s)
+ok   webkit: guided demo and three cheats, 1440 px wide (58 s)
+all checks passed
+```
+
+## 28 Dec, night: an attacker's review
+
+A second AI agent tried to break the contract and the site. It found no way to
+charge anyone beyond a pledge they had signed. The website had real problems, all
+fixed there, so the contract didn't change:
+
+- **An old, higher pledge could still be used.** The organiser can take a pledge
+  off the board, but that doesn't cancel the signature. The site then let you sign
+  a lower one without cancelling the first. In the reviewer's test a €200 pledge was
+  removed, its owner signed for €50, and the saved copy was used to
+  [charge €150](https://stellar.expert/explorer/testnet/tx/3426d35c3d1d733d938049ec48e78c9e81460643827d76ca3855675963c73ebc).
+  Now the browser remembers that you signed, warns you, and cancels the old pledge
+  before you sign again. With a wallet it always cancels first.
+- **One pledge that can't work blocked everyone.** For example a cap of zero, or an
+  account that gave up its key. Impossible terms are now ignored, and if settling is
+  refused, the site looks for one person to leave out.
+- **The receipt could be fooled** by settling through another contract. It now adds
+  up the euros that really moved.
+- **You couldn't see who gets the money.** The plan page now shows the account.
+- "1,200" was read as €1.20, and a name could contain characters that reverse text.
+
+`npm run browser` now replays the first attack and checks that error 110 stops it:
+
+```
+$ npm run browser -- chromium
+ok   chromium: two people share a plan (52 s)
+ok   chromium: a removed pledge can't be used after signing again (52 s)
+ok   chromium: guided demo and three cheats, 320 px wide (57 s)
+ok   chromium: guided demo and three cheats, 1440 px wide (61 s)
+all checks passed
+```
