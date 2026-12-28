@@ -1,4 +1,4 @@
-// Signing with a Stellar wallet (Freighter) instead of a key kept in this browser.
+// Signing with a Stellar wallet (Varial, formerly Freighter) instead of a key kept in this browser.
 // The wallet only approves things. It never sends a transaction or pays a fee:
 // this browser's test account does that.
 import { NETWORK } from './onlyif.js';
@@ -12,7 +12,7 @@ const toBytes = (answer) => (typeof answer === 'string'
 export async function connectWallet() {
   const { default: wallet } = await import('@stellar/freighter-api');
   if (!(await wallet.isConnected()).isConnected) {
-    throw new Error('No wallet found. This works with the Freighter extension on a computer.');
+    throw new Error('No wallet found. This works with the Varial extension (formerly Freighter) on a computer.');
   }
   const { address, error } = await wallet.requestAccess();
   if (error || !address) throw new Error('The wallet didn’t share an account.');

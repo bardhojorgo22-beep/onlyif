@@ -154,3 +154,4 @@ thead th, tfoot :is(th, td), tbody th { font-weight: 600; }
 
 .templates { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 2rem; }
 .templates p { flex-basis: 100%; margin: 0; }
+h1, .lead, .terms li { overflow-wrap: anywhere; }

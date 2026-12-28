@@ -11,7 +11,7 @@
 3. Press **Add my signature**, **Sign my pledge**, then **Charge everyone now**. One transaction charges all six and pays the bill.
 4. Press **Ben spends his money after signing**. The whole transaction fails, so nobody pays.
 
-The same on Stellar's testnet, from an earlier run:
+Similar cases on Stellar's testnet, from an earlier run:
 
 - [Four signatures, one settlement](https://stellar.expert/explorer/testnet/tx/c5e238b4b352ac36533ef564f4176a2d6819b2ddea9ff02fde7fe23a9685348f)
 - [One person couldn't pay, so nobody did](https://stellar.expert/explorer/testnet/tx/0417ca4c82cff15607f7aba7e39b9587e3f8441272bc2f301904549370c458e7)
@@ -27,7 +27,7 @@ It's the same for a shared boiler, a minimum order from a supplier, a pitch that
 
 ### The problem is real
 
-- **Serbia, 2024:** some residents refused to pay another €200 per flat for a lift repair, [according to one resident's post](https://biznis.kurir.rs/info-biz/9521131/upravnik-zgrade-u-srbiji-od-stanara-trazio-po-200-evra-za-popravku-lifta).
+- **Serbia, 2024:** some residents refused to pay another €200 per flat for a lift repair, [according to one resident's anonymous post](https://biznis.kurir.rs/info-biz/9521131/upravnik-zgrade-u-srbiji-od-stanara-trazio-po-200-evra-za-popravku-lifta).
 - **Spain, 2017:** €1,601 million in unpaid community fees, [according to the property administrators' council](https://cgcafe.org/wp-content/uploads/2025/02/Badexcug-Comunidades-de-Propietarios_BCP_Nota-de-Prensa_05122024.pdf).
 
 **Who it's for first:** small groups that already hold stablecoins and share a bill, such as a remote team or a co-op. They have wallets and digital euros or dollars, so nothing else has to exist first. **Later:** neighbours like the ones above, once moving euros between a bank and Stellar is easy.
@@ -53,15 +53,15 @@ Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`
 
 1. Someone starts a plan: what it costs, who gets paid, and by when. They can also give people time to join before anyone may settle it.
 2. Each person signs a **pledge**: *"up to €200, only if at least 5 people join, and only if Ana does."* The money stays in their account. Signing itself sends nothing and costs nothing.
-3. Once the plan's start time has passed and a group's conditions fit together, **anyone** can settle. One transaction charges everybody, pays the bill and splits it evenly, with nobody above their own limit. If one person can't pay, nobody does.
+3. Once the plan's start time has passed and a group's conditions fit together, **anyone** can settle. One transaction charges everybody, pays the bill and splits it as evenly as people's limits allow. If one person can't pay, nobody does.
 
-When more people join, nobody pays more and most pay less. In the demo Ana offers up to €250 and pays €162.50.
+When more people join, nobody pays more and some pay less. In the demo Ana offers up to €250 and pays €162.50.
 
 ### Why Stellar
 
 A Soroban contract can ask for `require_auth_for_args`: each person approves only the part of a call that concerns them. So a pledge is one signed authorization entry holding that person's own terms and one exact transfer. It works with Stellar assets that the contract is allowed to hold, needs no allowance or deposit, no network fee for the signature, and no contact with the other signers. Later, one transaction carries all the entries, and the network checks every signature, uses each one only once, and undoes everything if any part fails.
 
-Other chains can get close. Ethereum has signed one-off transfers for some tokens (EIP-3009), or for others through a helper contract that each person approves first (Permit2). On Stellar it's part of the network: there's no helper contract to approve first.
+Other chains can get close. Ethereum has signed one-off transfers, but only in tokens that build them in (EIP-3009), or through a helper contract that each person approves first (Permit2). On Stellar this is part of the network, and one signature covers both the person's conditions and the transfer.
 
 ### What the contract does
 
@@ -73,7 +73,7 @@ Other chains can get close. Ethereum has signed one-off transfers for some token
 | `settle` | Refuses before the plan's start time and after its deadline. Then it checks every person's conditions, pulls each limit, pays the goal and returns what wasn't needed, all in one call. |
 | `withdraw` | Cancels every pledge you signed for a plan, including copies other people kept. |
 | `post`, `board` | A noticeboard for signed pledges, so the project runs no server of its own. `settle` never trusts it. |
-| `remove` | Lets the organiser, and nobody else, take entries off the board. |
+| `remove` | Lets the organiser take anyone's entry off the board. |
 
 Finding *which* people can go ahead is a puzzle, because one person leaving can knock out others. [`web/src/group.js`](web/src/group.js) starts with everyone and removes whoever's conditions fail, until nothing changes. A bigger group never breaks a condition, so there is exactly one largest group. A test compares the answer with every possible group in 3,000 random cases.
 
@@ -81,8 +81,8 @@ Finding *which* people can go ahead is a puzzle, because one person leaving can 
 
 This works on testnet today. For a real building, this is what's there and what's missing:
 
-- **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset it's allowed to hold, so that part is a setting. I haven't tried it with EURC. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
-- **Their own wallet: started.** By default the site makes a test key in the browser. On a plan's page you can sign with [Freighter](https://www.freighter.app) instead: it approves each step (getting test euros, the pledge, and posting it), and the browser's test account pays the fees. I built this from Freighter's source and tested it against a stand-in, **not yet with the real extension**. Freighter's package has a newer replacement, `@stellar/varial-sdk`, which I haven't moved to. A wallet also shows a pledge as contract data, and real people would need it in plain words.
+- **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset it's allowed to hold, so the contract needs no change. The site would need a setting, and a step where each person's account agrees to hold EURC. I haven't tried it with EURC yet. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
+- **Their own wallet: started.** By default the site makes a test key in the browser. On a plan's page you can sign with [Varial](https://varialwallet.com) instead, the wallet that used to be called Freighter: it approves each step (getting test euros, cancelling any older pledge, the new pledge, and posting it), and the browser's test account pays the fees. I built this from the wallet's source and tested it against a stand-in, **not yet with the real extension**. It uses the older package, `@stellar/freighter-api`, which still gets fixes. The new one is `@stellar/varial-sdk`. A wallet also shows a pledge as contract data, and real people would need it in plain words.
 - **Getting euros in and out: missing.** Neighbours have bank accounts, and so does the lift company. They'd need a service that changes bank euros to EURC and back.
 - **An audit** of the contract, before any real money.
 
@@ -104,7 +104,7 @@ Open the address it prints. The site uses the contract above.
 | In `web/` | |
 | --- | --- |
 | `npm test` | Tests for the group finder, the split, the junk filter, lost connections and wallet signing |
-| `npm run prove` | The whole thing on testnet with new accounts, including everything that must be refused. About a minute. |
+| `npm run prove` | The whole thing on testnet with new accounts, including the main refusals. About a minute. |
 | `npm run browser` | Clicks through the whole site in Chromium, Firefox and WebKit. Needs `npx playwright install` first. About 3 minutes. |
 | `npm run board` | Floods a plan's noticeboard with junk and clears it. About a minute. |
 | `npm run capacity` | Measures the largest group that fits in one transaction |

@@ -327,3 +327,12 @@ runs gitleaks over every commit on every branch: no leaks found.
 
 "Start a plan" has three examples to start from: a building repair, a pitch booking and
 a group order.
+
+## 29 Dec, just after midnight: a fact check and a visitor
+
+One AI reviewer checked every claim in the README against the code, the transactions and
+the sources. No number or link was wrong, but about ten sentences claimed a little too
+much, so they're more careful now. Another tried the live site like a judge with five
+minutes. Fixed: a long word in a plan's name stretched the page, and a plan that ran out
+of time could still say that everyone's conditions hold. The wallet once called Freighter
+is now called Varial, so the site says that.
