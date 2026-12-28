@@ -216,3 +216,36 @@ ok   chromium: guided demo and three cheats, 320 px wide (57 s)
 ok   chromium: guided demo and three cheats, 1440 px wide (61 s)
 all checks passed
 ```
+
+## 28 Dec, night: a first-time visitor's review
+
+A third AI agent used the site as a hackathon judge, a building manager and a
+designer would, on phone and computer sizes. The idea came across within seconds,
+but these got in the way, and are fixed:
+
+- **On a phone, the first button seemed dead for 12 to 15 seconds.** Its progress text
+  was just below the screen. Now the button itself says what's happening.
+- **Losing the connection while paying was a dead end.** The payment went through but
+  the result never appeared. Replayed at phone size, with the network cut 2 seconds
+  after pressing and back 5 seconds later: the page now finds the result by itself.
+- **Raw error messages** like "Failed to fetch" are now plain sentences, with a way to
+  try again.
+- The building covered the field you were typing in, neighbours swapped flats after
+  paying, and a half-copied link quietly opened the demo.
+- The building now reacts when you cheat: the shutters fall and nobody is charged.
+
+Replayed in a browser:
+
+```
+cut link: This link looks incomplete
+0 -> The cost has to be at least €1.
+focused field on top: cap
+offline before: Can’t reach Stellar’s test network. Check your connection and try again.
+cut while settling: recovered by itself
+```
+
+One run of `npm run prove` then failed on "sent anyway, it fails on the ledger". My
+log had cut off the reason. The next full run passed, and so did 12 repeats of that
+step, so I don't know the cause. While looking, I found that the site treated the
+answers "try again later" and "already have it" from Stellar's servers as refusals.
+Both are handled now, with a test.

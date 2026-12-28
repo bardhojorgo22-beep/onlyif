@@ -49,7 +49,7 @@ export function flatsFor(people, result, nameOf) {
     const ifs = [p.minPeople > 1 && `${p.minPeople}+ join`, ...p.needs.map(nameOf)].filter(Boolean);
     return {
       name: nameOf(p.who),
-      note: `≤ ${money(p.cap)}${ifs.length ? `, if ${ifs.join(' and ')}` : ''}`,
+      note: `up to ${money(p.cap)}${ifs.length ? `, if ${ifs.join(' and ')}` : ''}`,
       state: at >= 0 ? 'open' : 'shut',
       order: fell >= 0 ? fell : Math.max(at, 0),
     };

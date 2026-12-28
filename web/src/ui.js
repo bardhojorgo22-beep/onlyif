@@ -26,7 +26,7 @@ export const money = (units) => {
  */
 export function parseMoney(text) {
   const plain = text.replace(/[\s€]/g, '');
-  const m = /^(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*|\d{1,9})(?:([.,])(\d{1,2}))?$/.exec(plain);
+  const m = /^([1-9]\d{0,2}(?:([.,])\d{3})(?:\2\d{3})*|\d{1,9})(?:([.,])(\d{1,2}))?$/.exec(plain);
   if (!m || (m[2] && m[2] === m[3])) return null;
   return BigInt(m[1].replace(/[.,]/g, '')) * 10_000_000n + BigInt((m[4] ?? '').padEnd(7, '0'));
 }
@@ -50,6 +50,52 @@ export function whyOut({ pledge, why, missing, size }, nameOf) {
   const who = nameOf(pledge.who);
   if (why === 'people') return `${who} wants ${pledge.minPeople} people and there ${size === 1 ? 'is only 1' : `are only ${size}`}.`;
   return `${who} only joins if ${listNames(missing.map(nameOf))} ${missing.length > 1 ? 'do' : 'does'}.`;
+}
+
+/** An error in words that help. The network's own messages are for developers. */
+export function explain(e) {
+  if (/failed to fetch|network ?error|load failed|timeout|timed out|account not found/i.test(e.message)) {
+    return 'Can’t reach Stellar’s test network. Check your connection and try again.';
+  }
+  return e.message || 'Something went wrong. Please try again.';
+}
+
+export const need = (ok, message) => { if (!ok) throw new Error(message); };
+
+/**
+ * Runs something slow. The button itself says what is going on, because on a phone
+ * anything below it can be off the screen. What `run` returns goes into `status`.
+ */
+export async function runWith(button, status, busy, run) {
+  const label = button.textContent;
+  const say = (text) => {
+    button.textContent = text;
+    status.replaceChildren(h('span', { class: 'heard' }, text));
+  };
+  button.disabled = true;
+  button.classList.add('busy');
+  say(busy);
+  const slow = setTimeout(() => status.append(h('p', { class: 'small' }, 'Still working. The test network can be slow.')), 25_000);
+  try {
+    status.replaceChildren(...[await run(say) ?? []].flat().filter(Boolean));
+  } catch (e) {
+    console.error(e);
+    status.replaceChildren(h('p', { class: 'bad' }, explain(e)));
+  } finally {
+    clearTimeout(slow);
+    button.textContent = label;
+    button.classList.remove('busy');
+    button.disabled = false;
+  }
+}
+
+export function submitForm(form, busy, run) {
+  const status = h('div', { class: 'status', role: 'status' });
+  form.append(status);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    runWith(form.querySelector('button[type=submit]'), status, busy, run);
+  });
 }
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -34,7 +34,13 @@ export async function sendAnyway(call, payer) {
     if (data) tx.setSorobanData(data);
     return tx.addOperation(Operation.invokeContractFunction({ contract: call.contract, function: name, args, auth })).setTimeout(60).build();
   };
-  const sim = await server.simulateTransaction(await build('plan', [call.args[0]], []));
+  // The test network has several servers, and one can be a moment behind.
+  let sim;
+  for (let tries = 0; tries < 4 && !sim?.transactionData; tries++) {
+    if (tries) await new Promise((r) => setTimeout(r, 2000));
+    sim = await server.simulateTransaction(await build('plan', [call.args[0]], []));
+  }
+  if (!sim.transactionData) throw new Error(sim.error);
   const data = sim.transactionData.setResources(20_000_000, 100_000, 0).setResourceFee(900_000).build();
   const tx = await build(call.name, call.args, call.auth, data);
   tx.sign(payer);

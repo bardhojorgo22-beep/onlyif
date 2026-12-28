@@ -6,7 +6,7 @@ import { NETWORK, send, server, submit } from './onlyif.js';
 /** Gives an account 10,000 test XLM, creating it if needed. */
 export async function fund(key) {
   for (let tries = 0; ; tries++) {
-    const res = await fetch(`https://friendbot.stellar.org/?addr=${key.publicKey()}`).catch(() => null);
+    const res = await fetch(`https://friendbot.stellar.org/?addr=${key.publicKey()}`, { signal: AbortSignal.timeout(20_000) }).catch(() => null);
     if (res?.ok) return key;
     if (tries === 4) throw new Error('Stellar’s test money tap (Friendbot) isn’t answering. Try again in a minute.');
     await new Promise((r) => setTimeout(r, 1500 * (tries + 1)));
