@@ -2,7 +2,20 @@
 
 **Share a cost on your own conditions. Nobody pays until everyone's conditions are met, and nobody holds the money.**
 
-[Try it](https://onlyif-sand.vercel.app): real testnet transactions with test euros, no wallet or sign-up. The whole story takes about a minute.
+**[Open the live demo](https://onlyif-sand.vercel.app)**: real testnet transactions with test euros, no wallet or sign-up.
+
+## Check it in 1 minute
+
+1. Open the [demo](https://onlyif-sand.vercel.app) and press **Bring in the neighbours**. Five people sign, each on their own conditions.
+2. Press **Try to charge them anyway**. The contract refuses, because the conditions don't fit together yet.
+3. Press **Add my signature**, **Sign my pledge**, then **Charge everyone now**. One transaction charges all six and pays the bill.
+4. Press **Ben spends his money after signing**. The whole transaction fails, so nobody pays.
+
+The same on Stellar's testnet, from an earlier run:
+
+- [Four signatures, one settlement](https://stellar.expert/explorer/testnet/tx/c5e238b4b352ac36533ef564f4176a2d6819b2ddea9ff02fde7fe23a9685348f)
+- [One person couldn't pay, so nobody did](https://stellar.expert/explorer/testnet/tx/0417ca4c82cff15607f7aba7e39b9587e3f8441272bc2f301904549370c458e7)
+- [A pledge withdrawn, so its signature stops working](https://stellar.expert/explorer/testnet/tx/306511a6ebca3419ff7a6848a4cc64546b98967634f3820eeefbfc1af958b37b)
 
 ![Five neighbours have signed, but their conditions don't fit together, so their shutters are down](docs/waiting.png)
 
@@ -20,7 +33,7 @@ It's the same for a shared boiler, a minimum order from a supplier, a pitch that
 
 **Who it's for:** anyone who has to get a small group to pay for one thing together, starting with the person who looks after an apartment building.
 
-## See it for yourself
+## All the transactions
 
 Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`](https://stellar.expert/explorer/testnet/contract/CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR)
 
