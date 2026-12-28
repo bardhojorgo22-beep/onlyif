@@ -1,6 +1,6 @@
 // The guided demo: five neighbours have signed, and the visitor is the one
 // person missing. Every step is a real testnet transaction or a real refusal.
-import { Keypair } from '@stellar/stellar-sdk';
+import { Keypair, scValToNative } from '@stellar/stellar-sdk';
 import { crowd, fund, giveEuros } from './accounts.js';
 import { building, flatsFor } from './building.js';
 import { CONTRACT as contract, EURO as token } from './config.js';
@@ -82,7 +82,8 @@ export function demo() {
   );
 
   async function makePlan(title) {
-    const deadline = Math.floor(Date.now() / 1000) + 3600;
+    await onlyif.latestLedger();
+    const deadline = Math.floor(onlyif.now()) + 3600;
     const opened = await onlyif.openPlan({ contract, token, title, organiser: world.bank, payee: world.firm, goal: GOAL, deadline });
     const until = await onlyif.ledgerAt(deadline);
     const { id } = opened;
@@ -115,10 +116,28 @@ export function demo() {
     step(
       h('h2', {}, 'Five have signed, and it still doesn’t work'),
       h('ul', { class: 'terms' }, world.slips.map((p) => h('li', {}, h('strong', {}, nameOf(p.who)), ` ${terms(p, nameOf)}`))),
+      whatWasSigned(world.slips[0]),
       h('p', {}, `Together they’d cover ${money(all)}. But look at the building:`),
       h('ol', { class: 'chain' }, result.out.map((o) => h('li', {}, whyOut(o, nameOf)))),
       h('div', { class: 'row' }, join, early.button), early.status,
     );
+  }
+
+  /** The signature itself, read back from the bytes that Ana's key signed. */
+  function whatWasSigned(pledge) {
+    const transfer = pledge.entry.rootInvocation.subInvocations[0].function.value;
+    const [, to, amount] = transfer.args.map(scValToNative);
+    const row = (name, ...value) => [h('dt', {}, name), h('dd', {}, value)];
+    return h('details', {},
+      h('summary', {}, 'See exactly what Ana signed'),
+      h('p', {}, 'One permission for one call. It holds her own terms and a single transfer. She doesn’t need to know who else signs.'),
+      h('dl', {},
+        row('May be used by', `OnlyIf’s ${pledge.action}, for plan ${pledge.id.slice(0, 8)}… only`),
+        row('Her terms', terms(pledge, nameOf)),
+        row('Allows', `one ${transfer.functionName} of ${money(amount)} to ${to === contract ? 'the contract' : to}, which returns what isn’t needed in the same transaction`),
+        row('Runs out', `at ledger ${pledge.until}, soon after the plan’s deadline`)),
+      h('p', { class: 'small' }, 'The signed entry, as it goes into the transaction:'),
+      h('code', { class: 'raw' }, pledge.slip));
   }
 
   // ---- the visitor's own terms ----
@@ -246,7 +265,7 @@ export function demo() {
           const ana = await onlyif.getMoney(token, keyOf('Ana'));
           say('Sending the settlement…');
           try { await onlyif.submit(tx); } catch (e) {
-            if (!e.hash) throw e;
+            if (e.detail !== 'FAILED') throw e;
             // Ben gets his money back, so the other two tricks start fresh.
             await onlyif.transfer({ token, from: world.people[6], to: ben.publicKey(), amount: spent });
             const same = ana === await onlyif.getMoney(token, keyOf('Ana'));

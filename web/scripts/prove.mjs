@@ -69,7 +69,7 @@ const eager = onlyif.settlement({ contract, id: patient.id, payer: organiser, sl
   await onlyif.signPledge({ contract, token, id: patient.id, cap: units(100), signer: dan, until })] });
 await refused('settling before the plan’s start time', 113, () => onlyif.send(eager));
 try { await sendAnyway(eager, organiser); say(false, 'should have failed on the ledger'); }
-catch (e) { say(Boolean(e.hash), 'sent anyway, it fails on the ledger', e.hash ? link(e.hash) : e.message); }
+catch (e) { say(e.detail === 'FAILED', 'sent anyway, it fails on the ledger', e.hash ? link(e.hash) : e.message); }
 
 const second = (await open('Withdrawal check')).id;
 const again = (signer, cap, more) => onlyif.signPledge({ contract, token, id: second, cap: units(cap), signer, until, ...more });
@@ -88,7 +88,7 @@ await onlyif.transfer({ token, from: ben, to: payee.publicKey(), amount: await m
 const anaBefore = await money(ana);
 try { say(false, 'should have failed', link((await onlyif.submit(tx)).hash)); }
 catch (e) {
-  say(e.hash && (await money(ana)) === anaBefore, 'Ben spent his money after signing: the transaction failed on the ledger and Ana kept hers', link(e.hash));
+  say(e.detail === 'FAILED' && (await money(ana)) === anaBefore, 'Ben spent his money after signing: the transaction failed on the ledger and Ana kept hers', link(e.hash));
 }
 
 console.log(failed ? `\n${failed} checks FAILED` : '\nall checks passed');

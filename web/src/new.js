@@ -49,7 +49,8 @@ export function newPlan() {
     say('Getting test money, about 10 seconds…');
     const [receiver] = await Promise.all([to || testPayee(), ready(key)]);
     say('Saving the plan on Stellar…');
-    const now = Math.floor(Date.now() / 1000);
+    await onlyif.latestLedger();
+    const now = Math.floor(onlyif.now());
     const length = Number(within.value);
     const opened = await onlyif.openPlan({
       contract, token, title: title.value.trim(), organiser: key, payee: receiver, goal: amount,

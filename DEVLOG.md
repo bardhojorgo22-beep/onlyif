@@ -49,7 +49,7 @@ that event down to a count.
 | | Largest group that settled |
 | --- | --- |
 | Before | 30 (40 failed, sizes between not tried) |
-| After | [40](https://stellar.expert/explorer/testnet/tx/ac578c58ae469c3b38f40528b95daab77aff2e19b6185f3f78eb1ccf1d30d1e3) (41 failed), fee 0.057 XLM |
+| After | [40](https://stellar.expert/explorer/testnet/tx/ac578c58ae469c3b38f40528b95daab77aff2e19b6185f3f78eb1ccf1d30d1e3) (41 failed), fee 0.052 XLM (corrected: 0.057 was the maximum) |
 
 ## 28 Dec: two bugs that only showed with two visitors at once
 
@@ -249,3 +249,29 @@ log had cut off the reason. The next full run passed, and so did 12 repeats of t
 step, so I don't know the cause. While looking, I found that the site treated the
 answers "try again later" and "already have it" from Stellar's servers as refusals.
 Both are handled now, with a test.
+
+## 28 Dec, late: a second strict review
+
+A new AI judge, who hadn't seen the first review, went through the improved version.
+The worst finding was a mistake in one of today's fixes:
+
+- **A slow network could drop an innocent person and charge the others more.** The
+  search for "one person to leave out" also started when the network was only slow or
+  busy. Now it starts only when the contract itself refuses. And it no longer settles
+  with a smaller group by itself: it says who is out, shows the new shares, and nobody
+  is charged until someone presses again.
+- **Replacing a pledge could offer a fresh form halfway through**, and **you couldn't
+  name anyone who joined after you had started typing**. Both are replayed in
+  `npm run browser` now.
+- The "Ben spends his money" trick could have called a slow network a failed
+  transaction. It now needs a real failure on the ledger.
+- Deadlines follow the ledger's clock instead of the phone's.
+
+New: a plan that doesn't fit says what would make it work, such as "One more person,
+for €30 or more". A test checks the answers against 500+ random groups: a cent less,
+or one person fewer, never works. And the demo shows exactly what Ana signed.
+
+The browser test also timed out on the desktop size, twice. It turned out to be a real
+bug: buttons moved up 2 pixels under the mouse. With the mouse on a button's bottom
+edge, the button moved away, fell back, and shook without end. Buttons don't move any
+more.

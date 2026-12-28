@@ -1,6 +1,8 @@
 // Works out who can go ahead together. No network, no Stellar types: amounts
 // are BigInt, people are strings.
 
+const CENT = 100_000n;
+
 /**
  * An equal split where nobody pays more than their cap. `caps` run from
  * smallest to largest. Returns null if they don't reach the goal. This is the
@@ -67,4 +69,28 @@ function largestGroup(goal, pledges) {
   const total = group.reduce((sum, p) => sum + p.cap, 0n);
   const shares = group.length ? split(goal, group.map((p) => p.cap)) : null;
   return { ready: shares !== null, group, shares, short: total < goal ? goal - total : 0n, out };
+}
+
+/**
+ * What would make a group that doesn't fit yet go ahead. Two kinds of answer:
+ *
+ * - `join`: the fewest newcomers without conditions, and the least each of them
+ *   has to offer. Who ends up in the group depends only on people's conditions,
+ *   so the newcomers' part is simply what the others leave open.
+ * - `relax`: people who could make it work alone, by dropping their conditions.
+ */
+export function unlock(goal, pledges, limit) {
+  let join = null;
+  for (let people = 1; people <= limit && !join; people++) {
+    const newcomers = Array.from({ length: people }, (_, i) => ({ who: `newcomer ${i}`, cap: goal, minPeople: 1, needs: [] }));
+    const { ready, group, tooMany } = findGroup(goal, [...pledges, ...newcomers], limit);
+    if (tooMany) break;
+    if (!ready) continue;
+    const open = group.filter((p) => !newcomers.includes(p)).reduce((rest, p) => rest - p.cap, goal);
+    const share = open > 0n ? (open + BigInt(people) - 1n) / BigInt(people) : 1n;
+    join = { people, each: ((share + CENT - 1n) / CENT) * CENT };
+  }
+  const relax = pledges.filter((p) => (p.minPeople > 1 || p.needs.length)
+    && findGroup(goal, pledges.map((x) => (x === p ? { ...p, minPeople: 1, needs: [] } : x)), limit).ready);
+  return { join, relax };
 }

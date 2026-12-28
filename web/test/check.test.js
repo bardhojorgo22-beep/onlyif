@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
-import { crew, settleBest } from '../src/crew.js';
+import { pledgeChecker, settleBest } from '../src/check.js';
 import { Refused, server, signPledge, submit } from '../src/onlyif.js';
 
 const [contract, token] = [1, 2].map((n) => StrKey.encodeContract(Buffer.alloc(32, n)));
@@ -16,11 +16,11 @@ function ledger() {
     getBoard: async () => [{ who: ana.publicKey(), text: JSON.stringify({ name: 'Ana', pledge }) }],
     getRound: async () => chain.round,
     getMoney: async () => { chain.reads++; return chain.money(); },
-    server: { getLatestLedger: async () => ({ sequence: 5 }) },
+    latestLedger: async () => ({ sequence: 5 }),
   };
   return chain;
 }
-const load = (chain) => crew(chain, { contract, token, id });
+const load = (chain) => pledgeChecker(chain, { contract, token, id }).check;
 
 test('someone short of money is back in as soon as they have it', async () => {
   const chain = ledger();
@@ -84,21 +84,42 @@ test('a dropped connection is never reported as a refusal', async (t) => {
   await assert.rejects(soon(submit(tx)), /didn’t take it in time/);
 });
 
-test('one pledge that doesn’t work can’t stop everyone else', async () => {
+test('one pledge that doesn’t work is found, and nobody is charged without them', async () => {
   const able = ['ana', 'ben', 'cleo'].map((who, i) => ({ who, cap: 50n + BigInt(i), minPeople: 1, needs: [] }));
-  const tried = [];
-  const chainWith = (bad, code = '') => {
-    const go = async ({ slips }) => {
-      tried.push(slips.map((p) => p.who).join());
-      if (slips.some((p) => bad.includes(p.who))) throw new Refused(code || 'Error(Auth, InvalidAction)');
+  const refusing = (bad, detail = 'HostError: Error(Auth, InvalidAction)') => {
+    const chain = { settled: 0, tried: 0, settlement: (x) => x };
+    chain.prepare = async ({ slips }) => {
+      chain.tried++;
+      if (slips.some((p) => bad.includes(p.who))) throw new Refused(detail);
     };
-    return { settle: go, settlement: (x) => x, prepare: async (x) => { await go(x); return x; }, submit: async () => {} };
+    chain.settle = async (x) => { await chain.prepare(x); chain.settled++; };
+    return chain;
   };
   const run = (chain, goal = 90n) => settleBest(chain, { contract, id, payer: ana, goal, able });
-  assert.equal((await run(chainWith([]))).without, null);
-  assert.equal((await run(chainWith(['ben']))).without.who, 'ben');
-  await assert.rejects(run(chainWith(['ben']), 140n), Refused, 'not if the others can’t cover it');
-  tried.length = 0;
-  await assert.rejects(run(chainWith(['ben'], 'Error(Contract, #104)')), /deadline/);
-  assert.equal(tried.length, 1, 'no point in trying others after the deadline');
+
+  const good = refusing([]);
+  assert.equal(await run(good), null);
+  assert.equal(good.settled, 1);
+
+  const bad = refusing(['ben']);
+  assert.equal((await run(bad)).who, 'ben');
+  assert.equal(bad.settled, 0, 'the others would pay more, so that needs another press');
+  await assert.rejects(run(refusing(['ben']), 140n), Refused, 'nobody to blame if the others can’t cover it');
+
+  // The network being slow or busy, or the plan being over, is nobody's fault.
+  for (const detail of ['NOT_FOUND', 'TRY_AGAIN_LATER', 'FAILED', 'ERROR {"code":"txBadSeq"}', 'HostError: Error(Contract, #104)']) {
+    const chain = refusing(['ana'], detail);
+    await assert.rejects(run(chain), Refused, detail);
+    assert.equal(chain.tried, 1, `${detail} blames nobody`);
+  }
+});
+
+test('a pledge marked as broken stays out', async () => {
+  const chain = ledger();
+  const { check, markBroken } = pledgeChecker(chain, { contract, token, id });
+  const { people } = await check();
+  markBroken(people[0]);
+  const after = await check();
+  assert.equal(after.able.length, 0);
+  assert.match(after.problems[0], /doesn’t work any more/);
 });

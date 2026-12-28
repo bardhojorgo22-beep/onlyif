@@ -30,9 +30,9 @@ When more people join, nobody pays more and most pay less. In the demo Ana offer
 
 ### Why Stellar
 
-A Soroban contract can ask for `require_auth_for_args`: each person approves only the part of a call that concerns them. So a pledge is one signed authorization entry holding that person's own terms and one exact transfer. It works with any Stellar asset, needs no allowance or deposit, no network fee for the signature, and no contact with the other signers. Later, one transaction carries all the entries, and the network checks every signature, uses each one only once, and undoes everything if any part fails.
+A Soroban contract can ask for `require_auth_for_args`: each person approves only the part of a call that concerns them. So a pledge is one signed authorization entry holding that person's own terms and one exact transfer. It works with Stellar assets that the contract is allowed to hold, needs no allowance or deposit, no network fee for the signature, and no contact with the other signers. Later, one transaction carries all the entries, and the network checks every signature, uses each one only once, and undoes everything if any part fails.
 
-Other chains can get close. Ethereum has signed one-off transfers for some tokens (EIP-3009), or for others through a helper contract that each person approves first (Permit2). On Stellar it's part of the network: any asset works, and one signature covers both the conditions and the payment.
+Other chains can get close. Ethereum has signed one-off transfers for some tokens (EIP-3009), or for others through a helper contract that each person approves first (Permit2). On Stellar it's part of the network: there's no helper contract to approve first.
 
 ### What the contract does
 
@@ -43,7 +43,7 @@ Other chains can get close. Ethereum has signed one-off transfers for some token
 | `open` | Starts a plan. Its ID is the hash of its terms, so signing for a plan means signing for all of them. |
 | `settle` | Refuses before the plan's start time and after its deadline. Then it checks every person's conditions, pulls each limit, pays the goal and returns what wasn't needed, all in one call. |
 | `withdraw` | Cancels every pledge you signed for a plan, including copies other people kept. |
-| `post`, `board` | A noticeboard for signed pledges, so there's no server. `settle` never trusts it. |
+| `post`, `board` | A noticeboard for signed pledges, so the project runs no server of its own. `settle` never trusts it. |
 | `remove` | Lets the organiser, and nobody else, take entries off the board. |
 
 Finding *which* people can go ahead is a puzzle, because one person leaving can knock out others. [`web/src/group.js`](web/src/group.js) starts with everyone and removes whoever's conditions fail, until nothing changes. A bigger group never breaks a condition, so there is exactly one largest group. A test compares the answer with every possible group in 3,000 random cases.
@@ -67,7 +67,7 @@ Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`
 
 This works on testnet today, but a real building couldn't use it yet.
 
-- **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset, so that part is a setting. I haven't tried it with EURC. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
+- **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset it's allowed to hold, so that part is a setting. I haven't tried it with EURC. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
 - **Their own wallet: started.** By default the site makes a test key in the browser. On a plan's page you can sign with [Freighter](https://www.freighter.app) instead: it approves each step (getting test euros, the pledge, and posting it), and the browser's test account pays the fees. I built this from Freighter's source and tested it against a stand-in, **not yet with the real extension**. Freighter's package has a newer replacement, `@stellar/varial-sdk`, which I haven't moved to. A wallet also shows a pledge as contract data, and real people would need it in plain words.
 - **Getting euros in and out: missing.** Neighbours have bank accounts, and so does the lift company. They'd need a service that changes bank euros to EURC and back.
 - **An audit** of the contract, before any real money.
@@ -127,4 +127,4 @@ Escrow and pot projects for groups exist on Stellar, such as [Headcount](https:/
 
 Built during Stellar Hacks: Full Orbit with AI coding tools (Claude Code); Joani directs the project. [DEVLOG.md](DEVLOG.md) has the real commands and output, dead ends included.
 
-[MIT license](LICENSE). Uses [soroban-sdk](https://github.com/stellar/rs-soroban-sdk) and [js-stellar-sdk](https://github.com/stellar/js-stellar-sdk) and [freighter-api](https://github.com/stellar/freighter) (Apache 2.0), [Vite](https://vite.dev) (MIT) and the [Familjen Grotesk](https://fonts.google.com/specimen/Familjen+Grotesk) font (OFL).
+[MIT license](LICENSE). Uses [soroban-sdk](https://github.com/stellar/rs-soroban-sdk), [js-stellar-sdk](https://github.com/stellar/js-stellar-sdk) and [freighter-api](https://github.com/stellar/freighter) (Apache 2.0), [Vite](https://vite.dev) (MIT) and the [Familjen Grotesk](https://fonts.google.com/specimen/Familjen+Grotesk) font (OFL).
