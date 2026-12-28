@@ -104,9 +104,11 @@ async function run(el, id, isGone, setTimer) {
     if (receipt) return showPaid(receipt, people);
     const flats = flatsFor(people, result, nameOf);
     people.forEach((p, i) => { if (problems[i]) flats[i] = { ...flats[i], state: 'shut' }; });
-    block.update(flats, { text: result.ready ? 'Everyone’s conditions hold' : people.length ? 'Not yet' : 'Nobody has joined yet' });
-    if (clock() >= deadline) {
-      summary.replaceChildren(h('h2', {}, 'Time ran out'), h('p', {}, 'It didn’t come together, so nobody paid anything.'));
+    const over = clock() >= deadline;
+    block.update(flats, { text: over ? 'Time ran out' : result.ready ? 'Everyone’s conditions hold' : people.length ? 'Not yet' : 'Nobody has joined yet' });
+    if (over) {
+      until.textContent = `Closed on ${time(deadline)}.`;
+      summary.replaceChildren(h('h2', {}, 'Time ran out'), h('p', {}, 'Nobody settled it in time, so nobody paid anything.'));
       mine.close();
       return;
     }
@@ -195,7 +197,7 @@ async function run(el, id, isGone, setTimer) {
       h('ul', { class: 'terms' }, people.map((p, i) => h('li', {}, h('strong', {}, nameOf(p.who)), ` ${terms(p, nameOf)}`, problems[i] ? h('em', {}, ` (${problems[i]})`) : '', ' ', !mine.isMe(p.who) && removeButton([p.who], 'Remove')))),
       notice && h('p', { class: 'refusal', role: 'alert' }, notice),
       result.ready
-        ? [h('p', {}, `Everyone’s conditions hold. ${money(result.shares[0]) === money(result.shares.at(-1)) ? `Each pays ${money(result.shares[0])}.` : `Shares run from ${money(result.shares[0])} to ${money(result.shares.at(-1))}.`} ${clock() < settleFrom ? '' : 'Anyone can press this.'}`),
+        ? [h('p', {}, `Everyone’s conditions hold. ${money(result.shares[0]) === money(result.shares.at(-1)) ? `${result.group.length === 1 ? `${nameOf(result.group[0].who)} would pay` : 'Each pays'} ${money(result.shares[0])}.` : `Shares run from ${money(result.shares[0])} to ${money(result.shares.at(-1))}.`} ${clock() < settleFrom ? '' : 'Anyone can press this.'}`),
           result.extra > 0 && h('p', { class: 'small' }, `One Stellar transaction has room for ${onlyif.MAX_GROUP} people, so ${result.extra} with the lowest limits won’t be charged.`),
           result.tooMany ? h('p', { class: 'bad' }, `More than ${onlyif.MAX_GROUP} people don’t fit in one Stellar transaction, so this group is too large to settle.`)
             : clock() < settleFrom ? h('p', {}, h('strong', {}, `It can be settled from ${time(settleFrom)}.`), ' Until then more people can join, and that can only lower the price for the rest.')

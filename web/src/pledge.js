@@ -117,7 +117,8 @@ export function pledgePanel({ id, plan, key, nameOf, during, redraw }) {
       form = draft;
       const mine = { cap: parseMoney(cap.value), minPeople: Number(min.value) || 1, needs: [...chosen] };
       need(name.value.trim(), 'Add your name so the others know who you are.');
-      need(mine.cap > 0n, 'Write the amount as a number, like 150 or 12.50.');
+      need(mine.cap !== null, 'Write the amount as a number, like 150 or 12.50.');
+      need(mine.cap > 0n, 'The amount has to be more than €0.');
       need(mine.needs.length <= onlyif.MAX_NEEDS, `You can name up to ${onlyif.MAX_NEEDS} people.`);
       await sign(name.value.trim(), mine, old, say);
       form = null;
