@@ -336,3 +336,20 @@ much, so they're more careful now. Another tried the live site like a judge with
 minutes. Fixed: a long word in a plan's name stretched the page, and a plan that ran out
 of time could still say that everyone's conditions hold. The wallet once called Freighter
 is now called Varial, so the site says that.
+
+## 29 Dec, 01:55: settled in Circle's testnet EURC
+
+Joani asked Circle's faucet for test EURC at about 23:49 on 28 Dec. The 20 EURC had arrived
+by 01:54. Then `npm run eurc` ran against the same contract, with no changes:
+
+```
+settled in EURC: https://stellar.expert/explorer/testnet/tx/683271e766fb5afdfc2f0297d3f64e7ace144dd6ae5c899246655c4a6ab1f3ab
+  Ana   -4 EURC
+  Ben   -4 EURC
+  Cleo  -4 EURC
+  Payee 12 EURC
+```
+
+Horizon shows the limits going in (6, 5 and 4), 12 going to the payee, and 2 and 1 going
+back, all in one transaction. The three people and the payee are test accounts the script
+made. The website still uses test euros only.

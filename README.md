@@ -44,6 +44,7 @@ Contract on testnet: [`CDU3CMDT5VNYHKQ7XSD3YSABXPZF52X5GBBPSLTTPQ3B3BHKCPVJBXWR`
 | A pledge withdrawn, which makes the old signature useless | [306511a6…](https://stellar.expert/explorer/testnet/tx/306511a6ebca3419ff7a6848a4cc64546b98967634f3820eeefbfc1af958b37b) |
 | The organiser cleared 99 junk entries off a full board | [3d416f64…](https://stellar.expert/explorer/testnet/tx/3d416f6425794990c6f612e8c45200781f31e0599df1ef4686c3b5d9866c7139) |
 | 31 people settled at once, for a fee of 0.033 XLM | [8ae7619e…](https://stellar.expert/explorer/testnet/tx/8ae7619eaa887a547078eab441529a9855ba26b843612e063db97975d50a61af) |
+| Three test accounts split 12 of Circle's testnet EURC | [683271e7…](https://stellar.expert/explorer/testnet/tx/683271e766fb5afdfc2f0297d3f64e7ace144dd6ae5c899246655c4a6ab1f3ab) |
 
 `npm run prove` makes the first four again with new accounts, and `npm run board` the fifth. The money is a test euro: an ordinary Stellar asset that a [small contract](testmoney/src/lib.rs) gives to anyone who asks.
 
@@ -81,7 +82,7 @@ Finding *which* people can go ahead is a puzzle, because one person leaving can 
 
 This works on testnet today. For a real building, this is what's there and what's missing:
 
-- **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset it's allowed to hold, so the contract needs no change. The site would need a setting, and a step where each person's account agrees to hold EURC. I haven't tried it with EURC yet. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
+- **Real euros: the asset exists.** Circle issues [EURC on Stellar](https://developers.circle.com/stablecoins/eurc-contract-addresses), and the contract takes any Stellar asset it's allowed to hold, so the contract needs no change. The site would need a setting, and a step where each person's account agrees to hold EURC. With a script, three test accounts have [settled a plan in Circle's testnet EURC](https://stellar.expert/explorer/testnet/tx/683271e766fb5afdfc2f0297d3f64e7ace144dd6ae5c899246655c4a6ab1f3ab). The website itself still uses only test euros. Its issuer can freeze an account, and then that person's payment would fail and the group wouldn't settle.
 - **Their own wallet: started.** By default the site makes a test key in the browser. On a plan's page you can sign with [Varial](https://varialwallet.com) instead, the wallet that used to be called Freighter: it approves each step (getting test euros, cancelling any older pledge, the new pledge, and posting it), and the browser's test account pays the fees. I built this from the wallet's source and tested it against a stand-in, **not yet with the real extension**. It uses the older package, `@stellar/freighter-api`, which still gets fixes. The new one is `@stellar/varial-sdk`. A wallet also shows a pledge as contract data, and real people would need it in plain words.
 - **Getting euros in and out: missing.** Neighbours have bank accounts, and so does the lift company. They'd need a service that changes bank euros to EURC and back.
 - **An audit** of the contract, before any real money.
