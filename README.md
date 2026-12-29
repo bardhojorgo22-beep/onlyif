@@ -4,6 +4,8 @@
 
 **[Open the live demo](https://onlyif-sand.vercel.app)**: real testnet transactions with test euros, no wallet or sign-up.
 
+**[Watch the 65-second video](https://youtu.be/C0vPx6BDN_w)**, recorded on the live site.
+
 ## Check it in 1 minute
 
 1. Open the [demo](https://onlyif-sand.vercel.app) and press **Bring in the neighbours**. Five people sign, each on their own conditions.
